@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "namatyping-web",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // namatyping.pronama.jp のうち、Web 版（/play）と OAuth のコールバック（/oauth）だけを Worker に通す。
+  // それ以外（/authorize・/refresh など）は今までどおり Xserver の認可サーバーに届く。
+  "routes": [
+    { "pattern": "namatyping.pronama.jp/play*", "zone_name": "pronama.jp" },
+    { "pattern": "namatyping.pronama.jp/oauth*", "zone_name": "pronama.jp" }
+  ],
+  "vars": {
+    // ニコニコ OAuth のクライアント ID（デスクトップ版と同じクライアント。公開情報）
+    "NICO_CLIENT_ID": "RboXmaeLtbjxWDSw"
+  },
+  // NICO_CLIENT_SECRET は `wrangler secret put NICO_CLIENT_SECRET` で登録する
+  "observability": { "enabled": true }
+}

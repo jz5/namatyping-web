@@ -1,0 +1,155 @@
+/**
+ * ニコ生タイピング Web 版の Worker
+ *
+ * namatyping.pronama.jp のうち、ルートで指定した /play* と /oauth* だけがここに来る。
+ * 静的ファイル（/play/ の画面）は Cloudflare の静的アセットが先に返すので、ここに来るのはそれ以外。
+ *
+ *   GET  /oauth                     … OAuth のコールバック。state で Web 版とデスクトップ版を振り分ける
+ *   GET  /play/login                … ニコニコの認可ページへ
+ *   POST /play/logout
+ *   GET  /play/api/me               … ログイン状態
+ *   GET  /play/api/program?id=      … 視聴ページから番組情報（lv ID など）を取り出す
+ *   GET  /play/api/wsendpoint?programId=  … OAuth API で番組の WebSocket URL を取る
+ *   GET  /play/api/mpn?url=         … NDGR メッセージサーバー（mpn.live.nicovideo.jp）の素通し
+ *
+ * 番組の WebSocket はブラウザから直接つなぐ（Origin で拒否されないことを確認済み）。
+ * コメントの受信・protobuf の解釈はブラウザ側で行い、ここでは中身に触れずに素通しする。
+ */
+import { callback, clearSessionCookie, freshSession, login, logout, readSession, type Env } from "./auth";
+
+const PROGRAM_ID = /^(lv|ch|co|user\/)\d+$/;
+const MPN_HOST = "mpn.live.nicovideo.jp";
+const MPN_PATHS = ["/api/view/", "/data/segment/", "/data/backward/", "/data/snapshot/"];
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const url = new URL(request.url);
+    const route = `${request.method} ${url.pathname}`;
+
+    switch (route) {
+      case "GET /oauth":
+        return callback(request, env);
+      case "GET /play":
+        return Response.redirect(`${url.origin}/play/`, 301);
+      case "GET /play/login":
+        return login(env);
+      case "POST /play/logout":
+        return logout();
+      case "GET /play/api/me":
+        return me(request, env);
+      case "GET /play/api/program":
+        return program(url.searchParams.get("id") ?? "");
+      case "GET /play/api/wsendpoint":
+        return wsendpoint(request, env, url.searchParams.get("programId") ?? "");
+      case "GET /play/api/mpn":
+        return mpn(url.searchParams.get("url") ?? "", request.signal);
+      default:
+        return text(404, "Not Found");
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+async function me(request: Request, env: Env): Promise<Response> {
+  const s = await readSession(request, env);
+  return Response.json({ loggedIn: !!s, userId: s?.userId ?? null }, { headers: { "Cache-Control": "no-store" } });
+}
+
+/**
+ * 視聴ページの embedded-data から番組情報を取り出す。
+ * webSocketUrl は未ログイン時の予備（公式の経路ではない）。ログイン中は wsendpoint を使う。
+ */
+async function program(id: string): Promise<Response> {
+  if (!PROGRAM_ID.test(id)) return text(400, "invalid id");
+
+  const res = await fetch(`https://live.nicovideo.jp/watch/${id}`, {
+    headers: { "User-Agent": "NamaTyping" },
+  });
+  if (!res.ok) return text(502, `watch page: HTTP ${res.status}`);
+
+  let props: string | null = null;
+  await new HTMLRewriter()
+    .on("script#embedded-data", {
+      element(e) {
+        props = e.getAttribute("data-props");
+      },
+    })
+    .transform(res)
+    .arrayBuffer();
+  if (!props) return text(502, "embedded-data not found");
+
+  // HTMLRewriter の getAttribute は実体参照をデコードしないので自前で戻す
+  const data = JSON.parse(decodeEntities(props));
+  return Response.json(
+    {
+      programId: data.program?.nicoliveProgramId,
+      title: data.program?.title,
+      status: data.program?.status,
+      webSocketUrl: data.site?.relive?.webSocketUrl ?? "",
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+/** OAuth API で番組の WebSocket URL を取る。401 ならトークンを更新して 1 回だけ取り直す */
+async function wsendpoint(request: Request, env: Env, programId: string): Promise<Response> {
+  if (!/^lv\d+$/.test(programId)) return text(400, "invalid programId");
+  const stored = await readSession(request, env);
+  if (!stored) return text(401, "not logged in");
+
+  let setCookie: string | undefined;
+  let session = stored;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const fresh = await freshSession(session, env, attempt > 0);
+    if (!fresh) {
+      return new Response("session expired", { status: 401, headers: { "Set-Cookie": clearSessionCookie() } });
+    }
+    session = fresh.session;
+    setCookie = fresh.setCookie ?? setCookie;
+
+    const q = new URLSearchParams({ nicoliveProgramId: programId, userId: session.userId });
+    const res = await fetch(`https://api.live2.nicovideo.jp/api/v1/wsendpoint?${q}`, {
+      headers: { Authorization: `Bearer ${session.accessToken}`, "User-Agent": "NamaTyping" },
+    });
+    if (res.status === 401 && attempt === 0) continue;
+
+    const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" });
+    if (setCookie) headers.set("Set-Cookie", setCookie);
+    // 401 は本文が空で返るので、ステータスだけ伝える
+    return new Response(res.status === 401 ? "" : res.body, { status: res.status, headers });
+  }
+  return text(401, "unauthorized");
+}
+
+/** NDGR メッセージサーバーへの素通し。本文は JavaScript を通さずにそのまま流す。 */
+async function mpn(target: string, signal: AbortSignal): Promise<Response> {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return text(400, "invalid url");
+  }
+  if (u.protocol !== "https:" || u.host !== MPN_HOST || !MPN_PATHS.some((p) => u.pathname.startsWith(p))) {
+    return text(403, "forbidden url");
+  }
+
+  const upstream = await fetch(u, { headers: { "User-Agent": "NamaTyping" }, signal });
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: {
+      "Content-Type": upstream.headers.get("Content-Type") ?? "application/octet-stream",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function text(status: number, body: string): Response {
+  return new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+
+function decodeEntities(s: string): string {
+  return s.replace(/&(quot|amp|lt|gt|#39|#x27|#(\d+)|#x([0-9a-f]+));/gi, (m, name: string, dec?: string, hex?: string) => {
+    if (dec) return String.fromCodePoint(Number(dec));
+    if (hex) return String.fromCodePoint(parseInt(hex, 16));
+    return ({ quot: '"', amp: "&", lt: "<", gt: ">", "#39": "'", "#x27": "'" } as Record<string, string>)[name.toLowerCase()] ?? m;
+  });
+}

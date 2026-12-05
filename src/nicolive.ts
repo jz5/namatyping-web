@@ -1,0 +1,220 @@
+/**
+ * ニコ生のコメント受信（ブラウザ側）
+ *
+ * 1. Worker の api/program で番組の lv ID を得て、api/wsendpoint（OAuth）で WebSocket URL を得る
+ * 2. 番組の WebSocket に直接つなぎ、startWatching → messageServer で viewUri を得る
+ * 3. viewUri（NDGR メッセージサーバー）を Worker の api/mpn 経由でたどり、コメントを受け取る
+ */
+import { sizeDelimitedDecodeStream } from "@bufbuild/protobuf/wire";
+import type { DescMessage, MessageShape } from "@bufbuild/protobuf";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import {
+  ChunkedEntrySchema,
+  ChunkedMessageSchema,
+  type ChunkedMessage,
+} from "./gen/dwango/nicolive/chat/service/edge/payload_pb";
+
+export interface ProgramInfo {
+  programId: string;
+  title: string;
+  status: string;
+  webSocketUrl: string;
+}
+
+export interface Comment {
+  id: string;
+  at: Date | null;
+  content: string;
+  vpos: number;
+  no: number;
+  userId: string;
+  name?: string;
+}
+
+export interface Stats {
+  viewRequests: number;
+  segments: number;
+  retries: number;
+  comments: number;
+  duplicates: number;
+}
+
+export interface Callbacks {
+  onComment(c: Comment): void;
+  onLog(message: string): void;
+  onStats(s: Stats): void;
+}
+
+export async function fetchProgram(id: string): Promise<ProgramInfo> {
+  const res = await fetch(`api/program?id=${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(`api/program: ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+/** OAuth API（Worker の api/wsendpoint 経由）で番組の WebSocket URL を取る。トークンの更新は Worker がする */
+export async function fetchWebSocketUrl(programId: string): Promise<string> {
+  const res = await fetch(`api/wsendpoint?programId=${encodeURIComponent(programId)}`);
+  if (res.status === 401) throw new Error("ログインの有効期限が切れました。ログインし直してください");
+  const body = await res.json().catch(() => null);
+  if (res.ok && body?.data?.url) return body.data.url;
+  const code = body?.meta?.errorCode ?? body?.meta?.errorMessage ?? "";
+  throw new Error(`wsendpoint: HTTP ${res.status} ${code}`.trim());
+}
+
+export class CommentReceiver {
+  private ws: WebSocket | null = null;
+  private abort = new AbortController();
+  private seenSegments = new Set<string>();
+  private seenMessages = new Set<string>();
+  private keepSeatTimer: number | undefined;
+  readonly stats: Stats = { viewRequests: 0, segments: 0, retries: 0, comments: 0, duplicates: 0 };
+
+  constructor(private readonly cb: Callbacks) {}
+
+  async start(webSocketUrl: string): Promise<void> {
+    if (!webSocketUrl) throw new Error("webSocketUrl が空です（番組が放送中でない可能性があります）");
+    const viewUri = await this.openWebSocket(webSocketUrl);
+    this.cb.onLog(`viewUri: ${viewUri.slice(0, 60)}…`);
+    void this.pollView(viewUri);
+  }
+
+  stop(): void {
+    this.abort.abort();
+    clearInterval(this.keepSeatTimer);
+    this.ws?.close();
+    this.ws = null;
+  }
+
+  /** 番組の WebSocket に接続し、messageServer の viewUri を返す。接続は座席維持のため開いたままにする。 */
+  private openWebSocket(url: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(url);
+      this.ws = ws;
+      ws.onopen = () => {
+        this.cb.onLog("WebSocket 接続");
+        ws.send(JSON.stringify({ type: "startWatching", data: { reconnect: false } }));
+      };
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        switch (msg.type) {
+          case "ping":
+            ws.send(JSON.stringify({ type: "pong" }));
+            break;
+          case "seat":
+            clearInterval(this.keepSeatTimer);
+            this.keepSeatTimer = window.setInterval(
+              () => ws.send(JSON.stringify({ type: "keepSeat" })),
+              (msg.data.keepIntervalSec ?? 30) * 1000,
+            );
+            break;
+          case "messageServer":
+            resolve(msg.data.viewUri);
+            break;
+          case "error":
+            this.cb.onLog(`WebSocket error: ${JSON.stringify(msg.data)}`);
+            reject(new Error(msg.data?.code ?? "websocket error"));
+            break;
+          case "disconnect":
+            this.cb.onLog(`WebSocket disconnect: ${msg.data?.reason}`);
+            break;
+        }
+      };
+      ws.onclose = (e) => this.cb.onLog(`WebSocket 切断 (${e.code})`);
+      ws.onerror = () => reject(new Error("WebSocket 接続失敗"));
+    });
+  }
+
+  /** viewUri を ?at= でたどり続ける。segment が来たら並行して受信する。 */
+  private async pollView(viewUri: string): Promise<void> {
+    let at: string = "now";
+    while (!this.abort.signal.aborted) {
+      let next: string | null = null;
+      try {
+        this.stats.viewRequests++;
+        for await (const entry of this.stream(`${viewUri}?at=${at}`, ChunkedEntrySchema)) {
+          const e = entry.entry;
+          if (e.case === "segment" || e.case === "previous") {
+            const uri = e.value.uri;
+            if (!this.seenSegments.has(uri)) {
+              this.seenSegments.add(uri);
+              void this.pullSegment(uri);
+            }
+          } else if (e.case === "next") {
+            next = e.value.at.toString();
+          }
+          // backward（過去コメント）はタイピングゲームでは使わないので読まない
+        }
+      } catch (err) {
+        if (this.abort.signal.aborted) return;
+        this.stats.retries++;
+        this.cb.onLog(`view 取得失敗、再試行: ${err}`);
+        await sleep(1000);
+        continue; // 同じ at で取り直す
+      }
+      this.cb.onStats(this.stats);
+      if (next) at = next;
+      else await sleep(1000);
+    }
+  }
+
+  /** segment を最後まで読む。失敗したら同じ URI で取り直す（重複はメッセージ ID で除く）。 */
+  private async pullSegment(uri: string, attempt = 0): Promise<void> {
+    this.stats.segments++;
+    this.cb.onStats(this.stats);
+    try {
+      for await (const m of this.stream(uri, ChunkedMessageSchema)) this.handle(m);
+    } catch (err) {
+      if (this.abort.signal.aborted || attempt >= 3) return;
+      this.stats.retries++;
+      this.cb.onLog(`segment 取得失敗、再試行 ${attempt + 1}: ${err}`);
+      await sleep(500 * 2 ** attempt);
+      return this.pullSegment(uri, attempt + 1);
+    }
+  }
+
+  private handle(m: ChunkedMessage): void {
+    if (m.payload.case !== "message" || m.payload.value.data.case !== "chat") return;
+    const id = m.meta?.id ?? "";
+    if (this.seenMessages.has(id)) {
+      this.stats.duplicates++;
+      return;
+    }
+    this.seenMessages.add(id);
+    this.stats.comments++;
+
+    const chat = m.payload.value.data.value;
+    this.cb.onComment({
+      id,
+      at: m.meta?.at ? new Date(timestampMs(m.meta.at)) : null,
+      content: chat.content,
+      vpos: chat.vpos,
+      no: chat.no,
+      userId: chat.rawUserId !== undefined ? chat.rawUserId.toString() : (chat.hashedUserId ?? ""),
+      name: chat.name,
+    });
+    this.cb.onStats(this.stats);
+  }
+
+  /** Worker の api/mpn 経由で長さ区切りの protobuf ストリームを読む */
+  private async *stream<D extends DescMessage>(uri: string, schema: D): AsyncGenerator<MessageShape<D>> {
+    const res = await fetch(`api/mpn?url=${encodeURIComponent(uri)}`, { signal: this.abort.signal });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    yield* sizeDelimitedDecodeStream(schema, chunks(res.body));
+  }
+}
+
+/** ReadableStream を AsyncIterable にする（Safari の古い版は for await に対応していないため） */
+async function* chunks(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
