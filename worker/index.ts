@@ -112,7 +112,11 @@ async function wsendpoint(request: Request, env: Env, programId: string): Promis
     });
     if (res.status === 401 && attempt === 0) continue;
 
-    const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" });
+    const headers = new Headers({
+      "Content-Type": "application/json",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+    });
     if (setCookie) headers.set("Set-Cookie", setCookie);
     // 401 は本文が空で返るので、ステータスだけ伝える
     return new Response(res.status === 401 ? "" : res.body, { status: res.status, headers });
@@ -133,10 +137,15 @@ async function mpn(target: string, signal: AbortSignal): Promise<Response> {
   }
 
   const upstream = await fetch(u, { headers: { "User-Agent": "NamaTyping" }, signal });
+  // このサイトと同じオリジンで外部の内容を返すので、ページとして解釈されないように型を固定する
+  // （上流の Content-Type はコピーしない）
   return new Response(upstream.body, {
     status: upstream.status,
     headers: {
-      "Content-Type": upstream.headers.get("Content-Type") ?? "application/octet-stream",
+      "Content-Type": "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": "attachment",
+      "Content-Security-Policy": "sandbox",
       "Cache-Control": "no-store",
     },
   });
