@@ -85,6 +85,8 @@ async function program(id: string): Promise<Response> {
       title: data.program?.title,
       status: data.program?.status,
       webSocketUrl: data.site?.relive?.webSocketUrl ?? "",
+      // ユーザー番組の放送者 ID（放送者のコメントを見分けるのに使う）
+      broadcasterId: String(data.program?.supplier?.programProviderId ?? ""),
     },
     { headers: { "Cache-Control": "no-store" } },
   );

@@ -3,35 +3,165 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ニコ生タイピング Web 版：コメント受信の試作</title>
-    <link rel="stylesheet" href="../src/style.css" />
+    <title>ニコ生タイピング Web 版</title>
   </head>
   <body>
-    <main>
-      <h1>コメント受信の試作</h1>
-      <section id="auth">
-        <span id="auth-status"></span>
+    <header class="bar" id="toolbar">
+      <div class="group">
+        <input id="live-id" placeholder="番組 ID（lv…）または URL" autocomplete="off" spellcheck="false" />
+        <button id="connect" type="button">接続</button>
+        <button id="disconnect" type="button">切断</button>
+      </div>
+      <div class="group">
+        <button id="popout" type="button" title="配信用の画面を別のウィンドウに表示します。配信ソフトでそのウィンドウをキャプチャしてください">配信用ウィンドウ</button>
+        <button id="pip" type="button" title="配信用の画面を、常に最前面に表示されるウィンドウ（ピクチャー イン ピクチャー）に表示します">最前面ウィンドウ</button>
+      </div>
+      <div class="group">
+        <button id="toggle-single" type="button" aria-pressed="false" title="一人プレイ用の入力欄">一人プレイ</button>
+        <button id="toggle-test" type="button" aria-pressed="false" title="動作確認用のツールバー">テスト</button>
+      </div>
+      <div class="group">
+        <button id="results" type="button">採点結果…</button>
+        <button id="settings" type="button">設定…</button>
+        <button id="gen-repl" type="button" title="歌詞ファイル（.lrc）から置換ファイル（.repl.txt）を作ります">置換ファイル生成…</button>
+      </div>
+      <div class="group">
+        <label title="画面の大きさ（幅×高さ）">大きさ
+          <input id="size" list="size-presets" size="9" autocomplete="off" />
+        </label>
+        <datalist id="size-presets">
+          <option value="800×450"></option>
+          <option value="1280×720"></option>
+          <option value="640×480"></option>
+        </datalist>
+        <select id="stretch" title="画像・動画の表示方法">
+          <option value="uniform">縦横比を保つ</option>
+          <option value="fill">引き伸ばす</option>
+        </select>
+      </div>
+      <div class="group account">
+        <span id="account-status"></span>
         <button id="login" type="button" hidden>ニコニコにログイン</button>
         <button id="logout" type="button" hidden>ログアウト</button>
-      </section>
-      <form id="form">
-        <label>番組 ID <input id="id" value="ch2646436" placeholder="lv… / ch…" required /></label>
-        <button id="start" type="submit">接続</button>
-        <button id="stop" type="button" disabled>切断</button>
-      </form>
-      <p id="program"></p>
-      <dl id="stats"></dl>
-      <div class="cols">
-        <section>
-          <h2>コメント</h2>
-          <ol id="comments"></ol>
-        </section>
-        <section>
-          <h2>ログ</h2>
-          <ol id="log"></ol>
-        </section>
+      </div>
+    </header>
+
+    <div class="bar" id="single-bar" hidden>
+      <input id="single-input" placeholder="（コメント受信をエミュレートします。コメントサーバーへの送信は行いません。）" autocomplete="off" />
+    </div>
+
+    <div class="bar" id="test-bar" hidden>
+      <button id="show-lyrics" type="button">置換後歌詞表示</button>
+      <select id="test-user" title="コメントするユーザー">
+        <option>生主</option>
+        <option selected>User 1</option>
+        <option>User 2</option>
+        <option>User 3</option>
+        <option>User 4</option>
+        <option>User 5</option>
+      </select>
+      <input id="test-input" placeholder="（動作確認用。コメント送信は行いません。）" autocomplete="off" />
+      <button id="test-file" type="button" title="1 行に「ユーザー ID,コメント」を書いたテキストファイルからコメントを入力します">ファイルから入力</button>
+      <span class="group">
+        <button id="speed-toggle" type="button" title="再生スピード（1 と 0 を切り替え）">速度</button>
+        <input id="speed" type="range" min="0" max="5" step="0.05" value="1" title="再生スピード" />
+        <span id="speed-value">1.00</span>
+      </span>
+    </div>
+
+    <main id="stage">
+      <div id="screen-home"></div>
+      <div id="popped">
+        <p>配信用の画面は別のウィンドウに表示しています。</p>
+        <button id="popin" type="button">このウィンドウに戻す</button>
       </div>
     </main>
+
+    <footer class="bar" id="controls">
+      <div class="group">
+        <button id="open" type="button" title="曲のフォルダを開きます">開く</button>
+        <button id="open-files" type="button" title="曲のファイル（XML または LRC と、置換ファイル・音声・動画・画像）をまとめて選びます">ファイルを選択</button>
+      </div>
+      <div class="group">
+        <button id="play" type="button">開始</button>
+        <button id="stop" type="button">終了</button>
+      </div>
+      <span id="time">00:00 / 00:00</span>
+      <label class="group">音量 <input id="volume" type="range" min="0" max="100" /></label>
+      <span id="status" role="status"></span>
+    </footer>
+
+    <input id="folder-input" type="file" webkitdirectory hidden />
+    <input id="files-input" type="file" multiple hidden />
+    <input id="test-file-input" type="file" accept=".txt,text/plain" hidden />
+    <input id="gen-input" type="file" accept=".lrc,.txt" hidden />
+
+    <dialog id="choose-dialog">
+      <form method="dialog">
+        <h2>読み込むファイルを選んでください</h2>
+        <div id="choose-list" class="choose-list"></div>
+        <div class="buttons"><button value="">キャンセル</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="settings-dialog">
+      <form method="dialog" id="settings-form">
+        <h2>設定</h2>
+        <label class="field">表示するコメント:
+          <input name="displayCommentPattern" autocomplete="off" />
+          <small>※ 以上の文字で始まるコメントを表示，指定なしで全コメント表示</small>
+        </label>
+        <label class="field">色付きユーザー ID（コンマ区切り）:
+          <input name="highlightUsers" autocomplete="off" />
+        </label>
+        <label class="field row">歌詞・ランキング背景の不透明度:
+          <input name="bottomGridOpacity" type="range" min="0" max="1" step="0.01" />
+          <span id="opacity-value"></span>
+        </label>
+        <label class="field row"><input name="showTimeOnLyricsGrid" type="checkbox" /> 再生時間を、歌詞表示領域にも表示する</label>
+        <label class="field row">一人プレイ用 ツールバーのフォントサイズ:
+          <select name="singlePlayTextBoxFontSize"></select> px
+        </label>
+        <label class="field row"><input name="separateMedia" type="checkbox" /> 画像・動画をウィンドウ右に分離し、代わりにグリーンバックを表示する</label>
+        <div class="buttons"><button value="close">閉じる</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="results-dialog" class="wide">
+      <form method="dialog">
+        <h2>採点結果</h2>
+        <div class="results">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>順位</th><th>点数</th><th>名前</th><th>前回順位</th><th>合計点数</th></tr></thead>
+              <tbody id="rank-body"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>No</th><th></th><th></th></tr></thead>
+              <tbody id="result-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="buttons">
+          <button id="copy-results" type="button">コピー</button>
+          <button value="close">閉じる</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="lyrics-dialog">
+      <form method="dialog">
+        <h2 id="lyrics-dialog-title"></h2>
+        <pre id="lyrics-text"></pre>
+        <div class="buttons">
+          <button id="reload-lyrics" type="button" title="置換ファイルと歌詞ファイルを読み直します">再読み込み</button>
+          <button value="close">閉じる</button>
+        </div>
+      </form>
+    </dialog>
+
     <script type="module" src="../src/main.ts"></script>
   </body>
 </html>

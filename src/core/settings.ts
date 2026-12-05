@@ -1,0 +1,107 @@
+/**
+ * 設定（Windows 版 My.Settings の移植）。ブラウザの localStorage に保存する。
+ */
+
+export interface Settings {
+  showNameEntryMessages: boolean;
+  showPointMessages: boolean;
+  showFilteredMessages: boolean;
+  /** この文字で始まるコメントを表示する。空なら全コメント */
+  displayCommentPattern: string;
+  /** 色付きで表示するユーザー ID（コンマ区切り） */
+  highlightUsers: string;
+  messageFontSize: number;
+  lyricFontSize: number;
+  rankingFontSize: number;
+  /** 歌詞・ランキング背景の不透明度 */
+  bottomGridOpacity: number;
+  recentLyricLineCount: number;
+  volume: number;
+  windowWidth: number;
+  windowHeight: number;
+  mediaStretch: "uniform" | "fill";
+  showTimeOnLyricsGrid: boolean;
+  singlePlayTextBoxFontSize: number;
+  /** 画像・動画を右に分離し、代わりにグリーンバックを表示する */
+  separateMedia: boolean;
+  liveProgramId: string;
+  showSinglePlayBar: boolean;
+  showTestBar: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  showNameEntryMessages: false,
+  showPointMessages: false,
+  showFilteredMessages: true,
+  displayCommentPattern: "■",
+  highlightUsers: "",
+  messageFontSize: 16,
+  lyricFontSize: 20,
+  rankingFontSize: 20,
+  bottomGridOpacity: 0.6,
+  recentLyricLineCount: 3,
+  volume: 0.5,
+  windowWidth: 800,
+  windowHeight: 450,
+  mediaStretch: "uniform",
+  showTimeOnLyricsGrid: true,
+  singlePlayTextBoxFontSize: 12,
+  separateMedia: false,
+  liveProgramId: "",
+  showSinglePlayBar: false,
+  showTestBar: false,
+};
+
+export const LIMITS = {
+  /** 開始時に残すログの件数 */
+  recentMessagesCount: 100,
+  /** ランキング表示にかける時間の上限（秒） */
+  durationSecondsLimitDisplayingRanking: 20,
+  /** フォントサイズは 10 より大きく 34 以下 */
+  minFontSizeExclusive: 10,
+  maxFontSize: 34,
+  maxRecentLyricLineCount: 10,
+  minWindowWidth: 640,
+  minWindowHeight: 360,
+  maxWindowWidth: 3840,
+  maxWindowHeight: 2160,
+  /** 画面の基準の幅。表示内容はこの幅で組み、ウィンドウの大きさに合わせて拡大縮小する */
+  referenceWidth: 640,
+};
+
+export const SIZE_PRESETS = ["800×450", "1280×720", "640×480"];
+export const SINGLE_PLAY_FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32];
+
+const KEY = "namatyping.settings";
+
+export function loadSettings(): Settings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
+    const s = { ...DEFAULT_SETTINGS };
+    for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+      if (typeof saved[k] === typeof DEFAULT_SETTINGS[k]) (s as Record<string, unknown>)[k] = saved[k];
+    }
+    return s;
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(s: Settings): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    // 保存できなくても動作は続ける
+  }
+}
+
+/** 「800×450」「800x450」などを幅と高さにする。範囲外は丸める */
+export function parseSize(text: string): { width: number; height: number } | null {
+  const m = /^\s*(\d+)\s*[×xX*＊]\s*(\d+)\s*$/.exec(text.normalize("NFKC"));
+  if (!m) return null;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  return {
+    width: clamp(Number(m[1]), LIMITS.minWindowWidth, LIMITS.maxWindowWidth),
+    height: clamp(Number(m[2]), LIMITS.minWindowHeight, LIMITS.maxWindowHeight),
+  };
+}

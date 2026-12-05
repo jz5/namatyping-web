@@ -2,3 +2,9 @@ node_modules/
 dist/
 .wrangler/
 .dev.vars
+public/play/dict/
+.testdata/
+tools/vbref/bin/
+tools/vbref/obj/
+tools/vbref/cases/
+tools/vbref/scen.txt

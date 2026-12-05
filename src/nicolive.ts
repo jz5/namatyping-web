@@ -8,6 +8,7 @@
 import { sizeDelimitedDecodeStream } from "@bufbuild/protobuf/wire";
 import type { DescMessage, MessageShape } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { ProgramStatus_State } from "./gen/dwango/nicolive/chat/data/atoms_pb";
 import {
   ChunkedEntrySchema,
   ChunkedMessageSchema,
@@ -19,6 +20,15 @@ export interface ProgramInfo {
   title: string;
   status: string;
   webSocketUrl: string;
+  /** 放送者のユーザー ID（ユーザー番組のみ。チャンネル番組では空） */
+  broadcasterId: string;
+}
+
+/** コメントの送り主の種類（Windows 版の ChatSource と同じ値） */
+export enum CommentSource {
+  General = 0,
+  Broadcaster = 3,
+  Operator = 6,
 }
 
 export interface Comment {
@@ -29,6 +39,7 @@ export interface Comment {
   no: number;
   userId: string;
   name?: string;
+  source: CommentSource;
 }
 
 export interface Stats {
@@ -43,6 +54,18 @@ export interface Callbacks {
   onComment(c: Comment): void;
   onLog(message: string): void;
   onStats(s: Stats): void;
+  /** メッセージサーバーから受信できた／切れた */
+  onConnectionChange?(connected: boolean): void;
+}
+
+/** wsendpoint・WebSocket のエラー。code はニコ生のエラーコード（PROGRAM_NOT_BEGUN など） */
+export class NicoliveError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
 }
 
 export async function fetchProgram(id: string): Promise<ProgramInfo> {
@@ -57,8 +80,8 @@ export async function fetchWebSocketUrl(programId: string): Promise<string> {
   if (res.status === 401) throw new Error("ログインの有効期限が切れました。ログインし直してください");
   const body = await res.json().catch(() => null);
   if (res.ok && body?.data?.url) return body.data.url;
-  const code = body?.meta?.errorCode ?? body?.meta?.errorMessage ?? "";
-  throw new Error(`wsendpoint: HTTP ${res.status} ${code}`.trim());
+  const code: string = body?.meta?.errorCode ?? "";
+  throw new NicoliveError(`wsendpoint: HTTP ${res.status} ${code || (body?.meta?.errorMessage ?? "")}`.trim(), code);
 }
 
 export class CommentReceiver {
@@ -67,6 +90,9 @@ export class CommentReceiver {
   private seenSegments = new Set<string>();
   private seenMessages = new Set<string>();
   private keepSeatTimer: number | undefined;
+  private connected = false;
+  /** 放送者のユーザー ID。一致するコメントを放送者のコメントとして扱う */
+  broadcasterId = "";
   readonly stats: Stats = { viewRequests: 0, segments: 0, retries: 0, comments: 0, duplicates: 0 };
 
   constructor(private readonly cb: Callbacks) {}
@@ -81,8 +107,16 @@ export class CommentReceiver {
   stop(): void {
     this.abort.abort();
     clearInterval(this.keepSeatTimer);
-    this.ws?.close();
+    const ws = this.ws;
     this.ws = null;
+    ws?.close();
+    this.setConnected(false);
+  }
+
+  private setConnected(v: boolean): void {
+    if (this.connected === v) return;
+    this.connected = v;
+    this.cb.onConnectionChange?.(v);
   }
 
   /** 番組の WebSocket に接続し、messageServer の viewUri を返す。接続は座席維持のため開いたままにする。 */
@@ -112,14 +146,18 @@ export class CommentReceiver {
             break;
           case "error":
             this.cb.onLog(`WebSocket error: ${JSON.stringify(msg.data)}`);
-            reject(new Error(msg.data?.code ?? "websocket error"));
+            reject(new NicoliveError(msg.data?.code ?? "websocket error", msg.data?.code ?? ""));
             break;
           case "disconnect":
             this.cb.onLog(`WebSocket disconnect: ${msg.data?.reason}`);
             break;
         }
       };
-      ws.onclose = (e) => this.cb.onLog(`WebSocket 切断 (${e.code})`);
+      ws.onclose = (e) => {
+        this.cb.onLog(`WebSocket 切断 (${e.code})`);
+        // 自分で閉じたのでなければ切断として扱う
+        if (this.ws === ws) this.stop();
+      };
       ws.onerror = () => reject(new Error("WebSocket 接続失敗"));
     });
   }
@@ -151,6 +189,7 @@ export class CommentReceiver {
         await sleep(1000);
         continue; // 同じ at で取り直す
       }
+      this.setConnected(true);
       this.cb.onStats(this.stats);
       if (next) at = next;
       else await sleep(1000);
@@ -172,26 +211,43 @@ export class CommentReceiver {
     }
   }
 
+  /**
+   * メッセージをコメントにする（Windows 版 LiveCommentMessage.Create と同じ対応）。
+   *   - チャット … 一般のコメント。放送者の ID と一致すれば放送者のコメント
+   *   - 状態の放送者コメント（marquee）… 放送者のコメント
+   *   - 番組終了 … 運営の「/disconnect」
+   */
   private handle(m: ChunkedMessage): void {
-    if (m.payload.case !== "message" || m.payload.value.data.case !== "chat") return;
-    const id = m.meta?.id ?? "";
+    if (!m.meta) return;
+    const id = m.meta.id;
     if (this.seenMessages.has(id)) {
       this.stats.duplicates++;
       return;
     }
+    const at = m.meta.at ? new Date(timestampMs(m.meta.at)) : null;
+    let comment: Comment | null = null;
+
+    if (m.payload.case === "message" && m.payload.value.data.case === "chat") {
+      const chat = m.payload.value.data.value;
+      const userId = chat.rawUserId !== undefined ? chat.rawUserId.toString() : (chat.hashedUserId ?? "");
+      comment = {
+        id, at, content: chat.content, vpos: chat.vpos, no: chat.no, userId, name: chat.name,
+        source: this.broadcasterId !== "" && userId === this.broadcasterId ? CommentSource.Broadcaster : CommentSource.General,
+      };
+    } else if (m.payload.case === "state") {
+      const state = m.payload.value;
+      const operator = state.marquee?.display?.operatorComment?.content;
+      if (operator && operator.trim() !== "") {
+        comment = { id, at, content: operator, vpos: 0, no: 0, userId: "", source: CommentSource.Broadcaster };
+      } else if (state.programStatus?.state === ProgramStatus_State.Ended) {
+        comment = { id, at, content: "/disconnect", vpos: 0, no: 0, userId: "", source: CommentSource.Operator };
+      }
+    }
+    if (!comment) return;
+
     this.seenMessages.add(id);
     this.stats.comments++;
-
-    const chat = m.payload.value.data.value;
-    this.cb.onComment({
-      id,
-      at: m.meta?.at ? new Date(timestampMs(m.meta.at)) : null,
-      content: chat.content,
-      vpos: chat.vpos,
-      no: chat.no,
-      userId: chat.rawUserId !== undefined ? chat.rawUserId.toString() : (chat.hashedUserId ?? ""),
-      name: chat.name,
-    });
+    this.cb.onComment(comment);
     this.cb.onStats(this.stats);
   }
 

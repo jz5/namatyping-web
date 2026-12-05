@@ -8,18 +8,25 @@
     "build": "tsc -b && vite build",
     "deploy": "npm run build && wrangler deploy",
     "types": "wrangler types",
-    "gen:proto": "buf generate"
+    "gen:proto": "buf generate",
+    "predev": "node scripts/copy-dict.mjs",
+    "prebuild": "node scripts/copy-dict.mjs",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@bufbuild/buf": "^1.76.0",
     "@bufbuild/protoc-gen-es": "^2.17.0",
     "@cloudflare/vite-plugin": "^1.72.1",
     "@cloudflare/workers-types": "^5.20261203.1",
+    "@types/jsdom": "^30.0.0",
+    "jsdom": "^29.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.17.0"
+    "@bufbuild/protobuf": "^2.17.0",
+    "@patdx/kuromoji": "^1.0.4"
   }
 }

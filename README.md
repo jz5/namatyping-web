@@ -1,9 +1,42 @@
-# ニコ生タイピング Web 版（試作）
+# ニコ生タイピング Web 版
 
-[ニコ生タイピング](https://github.com/jz5/namatyping)（Windows 版）をブラウザで動かすための試作です。いまはニコ生のコメントを受信するところまでできています。
+[ニコ生タイピング](https://github.com/jz5/namatyping)（Windows 版）をブラウザで動くように移植したものです。視聴者がニコニコ生放送のコメントで歌詞を打ち込み、速さと正確さを競います。
 
 - 公開先：<https://namatyping.pronama.jp/play/>
 - 実行環境：Cloudflare Workers（静的ファイルと Worker）
+
+## 使い方
+
+1. 「ニコニコにログイン」でログインする（未ログインでも、公開の番組なら接続できます）
+2. 番組 ID（lv…）か番組の URL を入れて「接続」
+3. 「開く」で曲のフォルダを選ぶ（または、フォルダかファイル一式を画面にドロップする）
+4. 「配信用ウィンドウ」で配信用の画面を別のウィンドウに出し、配信ソフトでそのウィンドウをキャプチャする
+5. 「開始」で曲を流し、「終了」でランキングを表示する
+
+曲のデータは Windows 版と同じ形式です（XML、または LRC と同じ名前の .repl.txt・音声・動画・画像）。WMV・WMA はブラウザで再生できないので、MP4・MP3 などに変換してください。
+
+### 配信用ウィンドウ
+
+Windows 版はウィンドウそのものをキャプチャして配信します。Web 版では、配信に映す画面（歌詞・ランキング・ログ）だけを別のウィンドウに出せます。
+
+- 配信用ウィンドウ：画面の大きさ（800×450 など）に合わせたウィンドウ
+- 最前面ウィンドウ：常に最前面に表示されるウィンドウ（Chrome・Edge のピクチャー イン ピクチャー）。Windows 版の「最前面に表示」の代わり
+
+どちらも、元のページで曲の読み込みや開始・終了の操作を続けられます。配信用ウィンドウが他のウィンドウに完全に隠れると、ブラウザが描画を止めることがあります。
+
+### Windows 版との違い
+
+| 項目 | Windows 版 | Web 版 |
+|---|---|---|
+| 曲の読み込み | XML・LRC を選ぶ | フォルダを選ぶ、ファイル一式を選ぶ、ドロップする |
+| 置換ファイルの生成 | NMeCab（NAIST-jdic）でファイルを保存 | kuromoji.js（IPADIC）でダウンロード。読みが少し違うことがある |
+| 最前面に表示 | ウィンドウを最前面に | 最前面ウィンドウ（対応ブラウザのみ） |
+| アカウント連携 | 認可コードを貼り付け | ニコニコにログイン |
+| 番組の指定 | lv のみ | lv・ch・co・番組 URL |
+| 設定の保存先 | user.config | ブラウザ（localStorage） |
+| 動作確認のコメント入力 | 実行ファイルと同じフォルダの NamaTyping_TestComments.txt | ファイルを選ぶ |
+
+採点・ランキング・歌詞の読み込みの処理は、Windows 版のコードをそのまま移しています（下の「テスト」を参照）。
 
 ## しくみ
 
@@ -15,6 +48,20 @@
 | OAuth API で WebSocket の接続先を取る（`wsendpoint`） | Worker（`/play/api/wsendpoint`） |
 | コメントの取得（NDGR メッセージサーバー `mpn.live.nicovideo.jp`） | Worker が中身に触れずに素通し（`/play/api/mpn`）。protobuf の解釈はブラウザ |
 | ニコニコ OAuth（ログイン・トークン更新） | Worker（`/play/login`・`/oauth`） |
+
+### ソースの構成
+
+| ファイル | 内容 | Windows 版の対応箇所 |
+|---|---|---|
+| `src/core/text.ts` | 歌詞・コメントの文字列変換 | ExtensionModule.vb |
+| `src/core/lyrics.ts` | XML・LRC・置換ファイルの読み込み、ワイプの時刻 | Model/Lyrics.vb、WipeTextBlock.xaml.vb |
+| `src/core/game.ts` | 名前登録・採点・ランキング・ログ | ViewModel/MainViewModel.vb、Model/User.vb |
+| `src/core/settings.ts` | 設定と既定値 | My.Settings |
+| `src/screen.ts` | 配信用の画面 | ScreenControl.xaml |
+| `src/broadcast.ts` | 配信用ウィンドウ | （Web 版で追加） |
+| `src/main.ts` | 操作画面 | ScreenWindow.xaml、ConsoleWindow.xaml、ScoringResultWindow.xaml、LyricWindow.xaml |
+| `src/replgen.ts` | 置換ファイルの生成 | ReplacementWordsGenerator.vb |
+| `src/nicolive.ts` | コメントの受信 | NamaTyping.NicoVideo |
 
 ### OAuth のコールバックの振り分け
 
@@ -34,11 +81,23 @@ npm run dev        # http://localhost:5173/play/
 
 ローカルでもコメントの受信は試せます。ログインは、コールバックが本番の URL に戻るため、ローカルでは試せません。
 
+手元の曲データで試すときは `.testdata/` に置くと、開発サーバーの `/play/_test/` で読めます（`.testdata/` はリポジトリに入れません。`public/` に置くと本番に配信されるので置かないこと）。
+
+置換ファイルの生成に使う kuromoji.js の辞書は、`npm run dev`・`npm run build` のときに `public/play/dict/` へ写します。
+
 protobuf の定義は [n-air-app/nicolive-comment-protobuf](https://github.com/n-air-app/nicolive-comment-protobuf)（MIT）の `.proto` を `proto/` に取り込んでいます。更新したら、次のコマンドで `src/gen/` を作り直します。
 
 ```bash
 npm run gen:proto
 ```
+
+## テスト
+
+```bash
+npm test
+```
+
+`test/vbref.test.ts` は Windows 版との突き合わせです。Windows 版の採点処理（MainViewModel.vb など）をそのまま .NET で動かすハーネスに同じコメントの並びを流し、歌詞の解析結果・ログ・得点・採点結果・順位が一致するかを確かめます。ハーネスの出力のある場所を `VBREF_DIR` で指定したときだけ動きます。
 
 ## デプロイ
 

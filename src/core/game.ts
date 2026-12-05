@@ -1,0 +1,565 @@
+/**
+ * ゲームの進行と採点（Windows 版 ViewModel/MainViewModel.vb の移植）
+ *
+ * 画面（表示）はこのクラスの状態を読み、変更の通知を受けて描き直す。
+ * タイマーは持たず、tick() を外から定期的に（100ms 以下の間隔で）呼んでもらう。
+ * 配信用の別ウィンドウが前面にあるとき、元のウィンドウのタイマーは間引かれることがあるため、
+ * 両方のウィンドウから tick() を呼べるようにしている（何度呼んでもよい）。
+ */
+import type { LyricLine, Lyrics } from "./lyrics";
+import { DEFAULT_SETTINGS, LIMITS, type Settings } from "./settings";
+import { roundHalfEven, toHiragana, toLyricsWords } from "./text";
+
+export const APP_TITLE = "ニコ生タイピング";
+export const APP_VERSION = "Web 0.1.0";
+
+/** コメントの送り主の種類（ニコ生の premium 属性の値） */
+export enum ChatSource {
+  General = 0,
+  Premium = 1,
+  Alert = 2,
+  Broadcaster = 3,
+  Operator = 6,
+  BackstagePass = 7,
+}
+
+export interface GameComment {
+  no: number;
+  userId: string;
+  content: string;
+  source: ChatSource;
+}
+
+export enum Rating {
+  None = "None",
+  Great = "Great",
+  Good = "Good",
+  Skip = "Skip",
+}
+
+export interface ScoringResult {
+  lineIndex?: number;
+  wordIndex?: number;
+  text?: string;
+  rating: Rating;
+  commentNo?: number;
+}
+
+/** ユーザー固有の設定フラグ（名前の後ろの [e] など） */
+export const SETTING_FLAGS: ReadonlyArray<readonly [string, string]> = [["improve english lyrics", "e"]];
+
+export class User {
+  private _name = "";
+  settingFlags = "";
+  highlighted = false;
+  premium: ChatSource = ChatSource.General;
+  rawScore = 0;
+  normalizedScore = 0;
+  rank: number | null = null;
+  previousRank: number | null = null;
+  private _totalScore = 0;
+  lyricsIndex = 0;
+  lyricsSubIndex = 0;
+  recentCommentAt = 0;
+  readonly scoringResults: ScoringResult[] = [];
+
+  constructor(readonly id: string) {}
+
+  get name(): string {
+    return this._name === "" ? "名無し" : this._name;
+  }
+  set name(v: string) {
+    this._name = v;
+  }
+  get score(): number {
+    return this.normalizedScore;
+  }
+  get totalScore(): number {
+    return this._totalScore + this.normalizedScore;
+  }
+
+  normalizeScore(maxScore: number): void {
+    this.normalizedScore = maxScore > 0 ? roundHalfEven((this.rawScore / maxScore) * 1000) : 0;
+  }
+
+  reset(): void {
+    this.previousRank = this.rank;
+    this.rank = null;
+    this._totalScore += this.normalizedScore;
+    this.rawScore = 0;
+    this.lyricsIndex = 0;
+    this.lyricsSubIndex = 0;
+    this.scoringResults.length = 0;
+  }
+}
+
+export enum MessageKind {
+  None,
+  System,
+  NameEntry,
+  Filtered,
+  Other,
+}
+
+/** 再生するメディア（<video> 要素を包んだもの） */
+export interface Player {
+  readonly hasAudio: boolean;
+  /** 秒 */
+  readonly position: number;
+  /** 秒。不明なら 0 */
+  readonly duration: number;
+  play(): void;
+  pause(): void;
+  seek(seconds: number): void;
+}
+
+export interface RecentLyric {
+  /** 表示の区別用の連番 */
+  key: number;
+  line: LyricLine;
+  /** ワイプ表示するか（ワイプ対応の歌詞で、行が空でない） */
+  wipe: boolean;
+}
+
+export type GameEvent =
+  | "messages"
+  | "lyrics" // recentLyrics・lastLyricShown・lyricTitle
+  | "ranking"
+  | "state" // playing・loaded・connected
+  | "status"
+  | "settings";
+
+export class Game {
+  settings: Settings;
+  lyrics: Lyrics | null = null;
+  player: Player | null = null;
+
+  readonly messages: string[] = [];
+  readonly recentLyrics: RecentLyric[] = [];
+  readonly rankedUsers: User[] = [];
+  readonly members = new Map<string, User>();
+
+  playing = false;
+  loaded = false;
+  connected = false;
+  lastLyricShown = false;
+  lyricTitle = "";
+  statusMessage = "";
+  /** 開始時に表示中の順位を逆順（下位から）に出す */
+  reverseRank = true;
+  /** お手本モード（Windows 版でも画面からは切り替えられない） */
+  isExampleMode = false;
+  showOtherMessages = false;
+
+  private lyricsIndex = 0;
+  private lyricTimerActive = false;
+  private startAt = 0;
+  private lyricKey = 0;
+  private rankingQueue: User[] = [];
+  private rankingSpanMs = 1000;
+  private nextRankingAt: number | null = null;
+  private listeners = new Map<GameEvent, Set<() => void>>();
+
+  constructor(
+    settings: Settings = { ...DEFAULT_SETTINGS },
+    private readonly now: () => number = () => Date.now(),
+  ) {
+    this.settings = settings;
+  }
+
+  // ---- 通知 ----
+
+  on(event: GameEvent, fn: () => void): () => void {
+    let set = this.listeners.get(event);
+    if (!set) this.listeners.set(event, (set = new Set()));
+    set.add(fn);
+    return () => set.delete(fn);
+  }
+
+  emit(event: GameEvent): void {
+    for (const fn of this.listeners.get(event) ?? []) fn();
+  }
+
+  setStatus(message: string): void {
+    this.statusMessage = message;
+    this.emit("status");
+  }
+
+  updateSettings(patch: Partial<Settings>): void {
+    Object.assign(this.settings, patch);
+    this.emit("settings");
+  }
+
+  setConnected(v: boolean): void {
+    this.connected = v;
+    this.emit("state");
+  }
+
+  // ---- 読み込み・開始・終了 ----
+
+  get canPlay(): boolean {
+    return this.loaded && !this.playing;
+  }
+
+  load(lyrics: Lyrics): void {
+    this.lyrics = lyrics;
+    this.lyricTitle = lyrics.title;
+    this.loaded = true;
+    this.emit("lyrics");
+    this.emit("state");
+  }
+
+  play(): void {
+    if (!this.canPlay || !this.player) return;
+    this.lyricsIndex = 0;
+    this.startAt = this.now();
+    this.truncateOldMessages(LIMITS.recentMessagesCount);
+    this.rankedUsers.length = 0;
+    this.rankingQueue = [];
+    this.nextRankingAt = null;
+    this.player.seek(0);
+    this.player.play();
+    this.playing = true;
+    this.lyricTimerActive = true;
+    for (const m of this.members.values()) m.reset();
+    this.emit("ranking");
+    this.emit("state");
+  }
+
+  stop(): void {
+    if (!this.playing) return;
+    this.playing = false;
+    this.recentLyrics.length = 0;
+    this.lyricTimerActive = false;
+    this.lastLyricShown = false;
+    this.emit("lyrics");
+    this.emit("state");
+    this.showRanking();
+  }
+
+  /** 100ms 以下の間隔で呼ぶ。歌詞の表示とランキングの表示を進める */
+  tick(): void {
+    this.lyricTick();
+    this.rankingTick();
+  }
+
+  private lyricTick(): void {
+    const lyrics = this.lyrics;
+    const player = this.player;
+    if (!this.lyricTimerActive || !lyrics || !player?.hasAudio) return;
+    let changed = false;
+    // Windows 版は 100ms ごとに 1 行ずつ進める。ここでは呼ばれる間隔が空いても遅れないよう、時刻を過ぎた行をまとめて出す
+    while (
+      this.lyricTimerActive &&
+      player.position * 1000 >= lyrics.lines[this.lyricsIndex].timePosition * 1000 + lyrics.offset * 1000
+    ) {
+      while (this.recentLyrics.length >= this.settings.recentLyricLineCount) this.recentLyrics.shift();
+      const line = lyrics.lines[this.lyricsIndex];
+      this.recentLyrics.push({ key: ++this.lyricKey, line, wipe: lyrics.wipeEnabled && line.text !== "" });
+      this.lyricsIndex++;
+      changed = true;
+      if (this.lyricsIndex >= lyrics.lines.length) {
+        this.lyricTimerActive = false;
+        this.lastLyricShown = true;
+      }
+    }
+    if (changed) this.emit("lyrics");
+  }
+
+  // ---- コメント ----
+
+  /** コメントを受け取る（受信したコメントと、動作確認・一人プレイ用に入力したコメントの両方） */
+  receiveComment(c: GameComment): void {
+    if (c.source !== ChatSource.Broadcaster && c.source !== ChatSource.General && c.source !== ChatSource.Premium) return;
+
+    const pattern = this.settings.displayCommentPattern.trim();
+    if (this.settings.showFilteredMessages && (pattern === "" || c.content.startsWith(pattern))) {
+      this.addMessage(c.no, c.content, MessageKind.Filtered);
+    }
+
+    // 運営のコメントは最初に除いているので、ここで効くのは放送者の「/disconnect」だけ（Windows 版と同じ条件のまま）
+    const source = c.source as number;
+    if ((source === ChatSource.Broadcaster || source === ChatSource.Operator) && c.content.startsWith("/disconnect")) {
+      return;
+    }
+
+    const member = this.members.get(c.userId);
+    if (member) member.recentCommentAt = this.now();
+
+    this.nameEntry(c);
+    if (this.playing) this.typing(c);
+
+    if (this.showOtherMessages) this.addMessage(c.no, c.content, MessageKind.Other);
+  }
+
+  /** 「@名前」「@名前 [e]」で名前と設定を登録する */
+  private nameEntry(c: GameComment): boolean {
+    if (!/^(@|＠).+$/.test(c.content)) return false;
+
+    let name = c.content
+      .slice(1)
+      .replace(/[\r\n\t　]/g, " ")
+      .trim();
+
+    let settingFlags = "";
+    const m = /^(.+)\s*[[［](.+)[\]］]\s*$/.exec(name);
+    if (m) {
+      const flags = m[2].normalize("NFKC").replace(/\s+/g, "");
+      if (flags !== "") {
+        settingFlags = SETTING_FLAGS.map(([, f]) => f)
+          .filter((f) => flags.includes(f))
+          .join("");
+      }
+      name = m[1];
+    }
+    if (name.length > 16) name = name.slice(0, 16);
+
+    let user = this.members.get(c.userId);
+    let flagsChanged = false;
+    if (!user) {
+      user = new User(c.userId);
+      user.name = name;
+      user.settingFlags = settingFlags;
+      user.premium = c.source;
+      this.members.set(c.userId, user);
+      this.addMessage(c.no, `名前設定: ${user.name}`, MessageKind.NameEntry);
+      if (settingFlags !== "") flagsChanged = true;
+    } else {
+      this.addMessage(c.no, `名前変更: ${user.name} → ${name}`, MessageKind.NameEntry);
+      user.name = name;
+      if (settingFlags !== user.settingFlags) {
+        user.settingFlags = settingFlags;
+        flagsChanged = true;
+      }
+    }
+
+    if (flagsChanged) {
+      const u = user;
+      const settings =
+        u.settingFlags !== ""
+          ? SETTING_FLAGS.filter(([, f]) => u.settingFlags.includes(f))
+              .map(([k]) => `「${k}」`)
+              .join("")
+          : "設定を削除";
+      this.addMessage(c.no, `ユーザー設定変更: ${u.name}: ${settings}`, MessageKind.None);
+    }
+    return true;
+  }
+
+  /** 採点。表示済みの歌詞の単語と、コメントの先頭から順に照らし合わせる（Windows 版 TypingProcedure と同じ手順） */
+  private typing(c: GameComment): void {
+    const lyrics = this.lyrics;
+    if (!lyrics) return;
+    let user = this.members.get(c.userId);
+    if (!user) {
+      user = new User(c.userId);
+      user.premium = c.source;
+      user.recentCommentAt = this.now();
+      this.members.set(c.userId, user);
+    }
+    const lines = lyrics.lines;
+    const improveEnglish = user.settingFlags.includes("e");
+    const texts = toLyricsWords(c.content, true)
+      .split(" ")
+      .filter((s) => s !== "");
+
+    for (let t of texts) {
+      let scored = false;
+      let finished = false; // VB の Exit Do
+      const lastLine = this.lyricsIndex - 1; // For の上限は最初に一度だけ評価される
+      outer: for (let i = user.lyricsIndex; i <= lastLine; i++) {
+        const start = user.lyricsIndex === i ? user.lyricsSubIndex : 0;
+        const wordCount = lines[i].words.length;
+        for (let j = start; j <= wordCount - 1; j++) {
+          const word = lines[i].words[j];
+          const yomiWord = lines[i].yomi[j];
+          if (t.startsWith(word)) {
+            user.rawScore += yomiWord.length * 3;
+            this.markSkip(user, i, j);
+            user.lyricsIndex = i;
+            user.lyricsSubIndex = j + 1;
+            this.addMessage(c.no, `Great! ${user.name} ${word}`, MessageKind.System);
+            user.scoringResults.push({ lineIndex: i, wordIndex: j, text: word, rating: Rating.Great, commentNo: c.no });
+            if (t.length > word.length) {
+              t = t.slice(word.length);
+            } else {
+              finished = true;
+              break outer;
+            }
+            scored = true;
+          } else {
+            const yomi = toHiragana(t, lyrics.replacementWords);
+            if (yomi.startsWith(yomiWord)) {
+              user.rawScore += yomiWord.length * 2;
+              this.markSkip(user, i, j);
+              user.lyricsIndex = i;
+              user.lyricsSubIndex = j + 1;
+              this.addMessage(c.no, `Good! ${user.name} ${yomiWord}`, MessageKind.System);
+              user.scoringResults.push({ lineIndex: i, wordIndex: j, text: yomiWord, rating: Rating.Good, commentNo: c.no });
+              if (yomi.length > yomiWord.length) {
+                t = yomi.slice(yomiWord.length);
+              } else {
+                finished = true;
+                break outer;
+              }
+              scored = true;
+            } else if (scored && improveEnglish) {
+              finished = true;
+              break outer;
+            }
+          }
+        }
+      }
+      if (!finished) {
+        user.scoringResults.push({ text: t, rating: Rating.None, commentNo: c.no });
+      }
+    }
+  }
+
+  /** ユーザーの次に打つべき単語でなければ、飛ばしたことを記録する */
+  private markSkip(user: User, i: number, j: number): void {
+    const lines = this.lyrics!.lines;
+    let skipped = true;
+    if (i === user.lyricsIndex) {
+      if (j === user.lyricsSubIndex) skipped = false;
+    } else if (i === user.lyricsIndex + 1) {
+      if (j === 0 && user.lyricsSubIndex === lines[i - 1].words.length) skipped = false;
+    }
+    if (skipped) user.scoringResults.push({ rating: Rating.Skip });
+  }
+
+  // ---- ランキング ----
+
+  showRanking(): void {
+    const lyrics = this.lyrics;
+    if (!lyrics) return;
+    this.rankedUsers.length = 0;
+    this.rankingQueue = [];
+
+    let maxScore = 0;
+    for (const l of lyrics.lines) for (const y of l.yomi) maxScore += y.length * 3;
+
+    const ids = this.settings.highlightUsers.split(",").map((id) => id.trim());
+    for (const [id, m] of this.members) m.highlighted = ids.includes(id);
+    for (const m of this.members.values()) m.normalizeScore(maxScore);
+
+    // 点数の高い順、合計点数の高い順、前回順位の高い順（前回順位なしが先）
+    const ordered = [...this.members.values()]
+      .filter((m) => m.recentCommentAt >= this.startAt)
+      .sort(
+        (a, b) =>
+          b.normalizedScore - a.normalizedScore ||
+          b.totalScore - a.totalScore ||
+          compareNullable(a.previousRank, b.previousRank),
+      );
+
+    let rank = 1;
+    let index = 0;
+    let prevScore = 0;
+    for (const m of ordered) {
+      if (this.isExampleMode && m.premium === ChatSource.Broadcaster) continue;
+      if (index > 0 && prevScore > m.normalizedScore) rank = index + 1;
+      m.rank = rank;
+      this.rankingQueue.push(m);
+      prevScore = m.normalizedScore;
+      index++;
+    }
+    if (this.reverseRank) this.rankingQueue.reverse();
+
+    let spanSeconds = 1;
+    let durationSeconds = ordered.length * spanSeconds;
+    if (durationSeconds > LIMITS.durationSecondsLimitDisplayingRanking) {
+      durationSeconds = LIMITS.durationSecondsLimitDisplayingRanking;
+      spanSeconds = durationSeconds / ordered.length;
+    }
+
+    // ランキングの間、曲の終わりの部分を流す
+    const player = this.player;
+    if (player?.hasAudio) {
+      let p = player.duration - (spanSeconds * ordered.length + 1);
+      if (p < 0) p = 0;
+      player.pause();
+      player.seek(roundHalfEven(p));
+      player.play();
+    }
+
+    this.rankingSpanMs = spanSeconds * 1000;
+    this.nextRankingAt = this.now() + this.rankingSpanMs;
+    this.emit("ranking");
+  }
+
+  private rankingTick(): void {
+    while (this.nextRankingAt !== null && this.now() >= this.nextRankingAt) {
+      const next = this.rankingQueue.shift();
+      if (next) {
+        this.rankedUsers.unshift(next);
+        this.nextRankingAt += this.rankingSpanMs;
+        this.emit("ranking");
+      } else {
+        this.nextRankingAt = null;
+        this.showVersionInformation();
+      }
+    }
+  }
+
+  // ---- ログ ----
+
+  addMessage(no: number, message: string, kind: MessageKind): void {
+    const s = this.settings;
+    if (
+      kind === MessageKind.None ||
+      (kind === MessageKind.System && s.showPointMessages) ||
+      (kind === MessageKind.Filtered && s.showFilteredMessages) ||
+      (kind === MessageKind.Other && this.showOtherMessages) ||
+      (kind === MessageKind.NameEntry && s.showNameEntryMessages)
+    ) {
+      this.messages.push(`${no}: ${message}`);
+      this.emit("messages");
+    }
+  }
+
+  clearMessages(): void {
+    this.messages.length = 0;
+    this.emit("messages");
+  }
+
+  private truncateOldMessages(count: number): void {
+    if (this.messages.length > count) {
+      this.messages.splice(0, this.messages.length - count);
+      this.emit("messages");
+    }
+  }
+
+  /** 直近 7 件のログにバージョン情報がなければ追加する */
+  showVersionInformation(): void {
+    const info = `${APP_TITLE} ${APP_VERSION}`;
+    if (this.messages.slice(-7).includes(`0: ${info}`)) return;
+    this.addMessage(0, info, MessageKind.None);
+  }
+
+  recommendDisablingCommentFilter(): void {
+    this.addMessage(
+      0,
+      "コメントフィルターが有効になっていると、歌詞によってはコメントできません。もし有効になっている場合は、ニコニコ生放送の配信設定画面から無効化してください。",
+      MessageKind.None,
+    );
+  }
+
+  // ---- フォントサイズ・表示行数 ----
+
+  canChangeFontSize(key: "messageFontSize" | "lyricFontSize" | "rankingFontSize", d: number): boolean {
+    const v = this.settings[key] + d;
+    return v > LIMITS.minFontSizeExclusive && v <= LIMITS.maxFontSize;
+  }
+
+  changeFontSize(key: "messageFontSize" | "lyricFontSize" | "rankingFontSize", d: number): void {
+    if (this.canChangeFontSize(key, d)) this.updateSettings({ [key]: this.settings[key] + d });
+  }
+}
+
+/** .NET の Nullable の比較（null は値より小さい） */
+function compareNullable(a: number | null, b: number | null): number {
+  if (a === null) return b === null ? 0 : -1;
+  if (b === null) return 1;
+  return a - b;
+}

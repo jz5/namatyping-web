@@ -1,0 +1,126 @@
+/**
+ * 歌詞の読み込み・採点の単体テスト（自作のデータを使う）
+ * Windows 版との細かな一致は vbref.test.ts（参照用ハーネスの出力があるときだけ動く）で確かめている。
+ */
+import { describe, expect, it } from "vitest";
+import { ChatSource, Game, Rating, type Player } from "../src/core/game";
+import { parseLrc, parseReplacementWords, wipeChars, type Lyrics } from "../src/core/lyrics";
+import { parseSize } from "../src/core/settings";
+import { formatTime, roundHalfEven, toHiragana, toLyricsWords } from "../src/core/text";
+
+const LRC = `[00:01:00]Hello[00:01:50] World's[00:02:00] ＡＢＣ１２３[00:03:00]
+[00:03:00]カタカナ[00:03:50]　ひらがな[00:04:00]　漢字[00:05:00]テスト
+[00:05:00]時間[00:04:00]が[00:06:00]戻る[00:07:00]
+ignored line
+[00:08:00]最後の行[00:09:00]`;
+const REPL = "漢字,かんじ\n時間,じかん\n戻る,もどる\n最後,さいご\n行,ぎょう\n漢字,ちがう\nnoComma\na b,ignored\n";
+
+describe("文字列の変換", () => {
+  it("英数字を半角大文字にし、記号を空白か削除にする", () => {
+    expect(toLyricsWords("ａｂＣ１ don't!?", false)).toBe("ABC1 DONT  ");
+    expect(toLyricsWords("ａｂＣ１ don't!?", true)).toBe("ABC1 DONT");
+  });
+  it("置換してからカタカナをひらがなにする", () => {
+    expect(toHiragana("漢字カタカナ", [["漢字", "かんじ"]])).toBe("かんじかたかな");
+  });
+  it("偶数丸め", () => {
+    expect([0.5, 1.5, 2.5, 2.6].map(roundHalfEven)).toEqual([0, 2, 2, 3]);
+  });
+  it("時間の表示", () => {
+    expect(formatTime(75.9)).toBe("01:15");
+  });
+  it("画面の大きさ", () => {
+    expect(parseSize("1280×720")).toEqual({ width: 1280, height: 720 });
+    expect(parseSize("100x100")).toEqual({ width: 640, height: 360 });
+    expect(parseSize("abc")).toBeNull();
+  });
+});
+
+describe("歌詞の読み込み", () => {
+  const table = parseReplacementWords(REPL);
+  const parsed = parseLrc(LRC, table)!;
+
+  it("置換表は最初のものを使い、長い順に並べる", () => {
+    expect(table.map(([k]) => k)).toEqual(["漢字", "時間", "戻る", "最後", "行"]);
+    expect(table[0][1]).toBe("かんじ");
+  });
+  it("タイムタグで始まる行だけを読み、ワイプ対応を判定する", () => {
+    expect(parsed.lines).toHaveLength(4);
+    expect(parsed.wipeEnabled).toBe(true);
+  });
+  it("単語と読み", () => {
+    expect(parsed.lines[0].words).toEqual(["HELLO", "WORLDS", "ABC123"]);
+    expect(parsed.lines[1].words).toEqual(["カタカナ", "ひらがな", "漢字テスト"]);
+    expect(parsed.lines[1].yomi).toEqual(["かたかな", "ひらがな", "かんじてすと"]);
+  });
+  it("逆戻りするタイムタグを除き、警告を出す", () => {
+    expect(parsed.lines[2].textWithTimeTag).toBe("[00:05:00]時間が[00:06:00]戻る[00:07:00]");
+    expect(parsed.warning).toContain("[00:04:00]");
+  });
+  it("行末のタイムタグを補う", () => {
+    expect(parsed.lines[1].textWithTimeTag.endsWith("テスト[00:05:00]")).toBe(true);
+  });
+  it("ワイプの時刻を文字幅の比で割り振る", () => {
+    const chars = wipeChars("[00:01:00]ab[00:02:00][00:03:00]c[00:04:00]", (c) => (c === "a" ? 1 : 3));
+    expect(chars.map((c) => [c.char, c.start, c.end])).toEqual([
+      ["a", 1, 1.25],
+      ["b", 1.25, 2],
+      ["c", 3, 4],
+    ]);
+  });
+});
+
+describe("採点とランキング", () => {
+  function setup() {
+    const table = parseReplacementWords(REPL);
+    const parsed = parseLrc(LRC, table)!;
+    const lyrics = { title: "t", offset: 0, speed: 1, wipeEnabled: true, lines: parsed.lines, replacementWords: table } as Lyrics;
+    let now = 1;
+    const player: Player & { position: number } = { hasAudio: true, position: 0, duration: 100, play() {}, pause() {}, seek() {} };
+    const game = new Game(undefined, () => now++);
+    game.player = player;
+    game.load(lyrics);
+    game.updateSettings({ showPointMessages: true, showNameEntryMessages: true });
+    return { game, player };
+  }
+
+  it("表示した行だけを採点し、Great は 3 点・Good は 2 点（読みの文字数あたり）", () => {
+    const { game, player } = setup();
+    game.play();
+    player.position = 3.5;
+    game.tick();
+    expect(game.recentLyrics.map((l) => l.line.words[0])).toEqual(["HELLO", "カタカナ"]);
+    game.receiveComment({ no: 1, userId: "a", content: "@あい", source: ChatSource.General });
+    game.receiveComment({ no: 2, userId: "a", content: "hello worlds", source: ChatSource.General });
+    game.receiveComment({ no: 3, userId: "a", content: "abc123かたかな", source: ChatSource.General });
+    const user = game.members.get("a")!;
+    // HELLO 5×3 + WORLDS 6×3 + ABC123 6×3 + かたかな 4×2
+    expect(user.rawScore).toBe(15 + 18 + 18 + 8);
+    // 再生中は名前の登録コメントも採点にかけられる（Windows 版と同じ。一致しないので None）
+    expect(user.scoringResults.map((r) => r.rating)).toEqual([Rating.None, Rating.Great, Rating.Great, Rating.Great, Rating.Good]);
+    expect(game.messages).toContain("3: Good! あい かたかな");
+  });
+
+  it("終了するとランキングを下位から 1 秒ごとに出す", () => {
+    const { game, player } = setup();
+    let t = 0;
+    (game as unknown as { now: () => number }).now = () => t;
+    game.play();
+    t = 10;
+    player.position = 10;
+    game.tick();
+    game.receiveComment({ no: 1, userId: "a", content: "hello", source: ChatSource.General });
+    game.receiveComment({ no: 2, userId: "b", content: "hello worlds", source: ChatSource.Broadcaster });
+    game.stop();
+    expect(game.rankedUsers).toHaveLength(0);
+    t = 1010;
+    game.tick();
+    expect(game.rankedUsers.map((u) => u.id)).toEqual(["a"]);
+    t = 2010;
+    game.tick();
+    expect(game.rankedUsers.map((u) => [u.id, u.rank])).toEqual([
+      ["b", 1],
+      ["a", 2],
+    ]);
+  });
+});

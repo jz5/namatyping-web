@@ -1,0 +1,143 @@
+/**
+ * 配信用の別ウィンドウ
+ *
+ * Windows 版はウィンドウそのものをキャプチャして配信する。Web 版では画面（Screen）だけを
+ * 別ウィンドウに移し、配信ソフトでそのウィンドウをキャプチャできるようにする。
+ *   - popup … window.open のウィンドウ。大きさを画面に合わせる
+ *   - pip   … Document Picture-in-Picture（Chrome・Edge）。常に最前面に表示される
+ * どちらも同じオリジンのウィンドウなので、画面の要素をそのまま移して動かす（状態の同期は要らない）。
+ */
+import type { Screen } from "./screen";
+
+export type BroadcastKind = "popup" | "pip";
+
+interface DocumentPictureInPicture {
+  requestWindow(options: { width: number; height: number }): Promise<Window>;
+  window: Window | null;
+}
+
+declare global {
+  interface Window {
+    documentPictureInPicture?: DocumentPictureInPicture;
+  }
+}
+
+export const pipSupported = () => "documentPictureInPicture" in window;
+
+export class BroadcastWindow {
+  private win: Window | null = null;
+  private kind: BroadcastKind = "popup";
+  private closedTimer: number | undefined;
+
+  constructor(
+    private readonly screen: Screen,
+    private readonly home: HTMLElement,
+    /** 画面を container に移す（再生位置を保つ処理を含む） */
+    private readonly mount: (container: HTMLElement) => void,
+    private readonly onChange: (open: boolean) => void,
+  ) {
+    // このページを閉じたら別ウィンドウも閉じる
+    window.addEventListener("pagehide", () => this.close());
+  }
+
+  get isOpen(): boolean {
+    return this.win !== null && !this.win.closed;
+  }
+
+  get currentKind(): BroadcastKind {
+    return this.kind;
+  }
+
+  async open(kind: BroadcastKind, title: string): Promise<void> {
+    if (this.isOpen) {
+      if (this.kind === kind) {
+        this.win!.focus();
+        return;
+      }
+      this.close();
+    }
+    const { width, height } = this.screen.outerSize;
+    let win: Window | null;
+    if (kind === "pip") {
+      win = await window.documentPictureInPicture!.requestWindow({ width, height });
+    } else {
+      win = window.open("", "namatyping-screen", `popup,width=${width},height=${height}`);
+      if (!win) throw new Error("ウィンドウを開けませんでした。ポップアップのブロックを解除してください");
+    }
+    this.win = win;
+    this.kind = kind;
+
+    const doc = win.document;
+    doc.title = title || "ニコ生タイピング";
+    doc.documentElement.lang = "ja";
+    doc.head.replaceChildren(...copyStyles());
+    doc.body.replaceChildren();
+    Object.assign(doc.body.style, { margin: "0", background: "#000", overflow: "hidden" });
+    const container = doc.createElement("div");
+    container.className = "nt-broadcast";
+    doc.body.append(container);
+    this.mount(container);
+    this.fit();
+
+    win.addEventListener("pagehide", () => this.returnHome());
+    // pagehide が来ない場合に備えて、閉じたかを見張る
+    clearInterval(this.closedTimer);
+    this.closedTimer = window.setInterval(() => {
+      if (this.win?.closed) this.returnHome();
+    }, 500);
+    this.onChange(true);
+  }
+
+  /** 画面の大きさが変わったら、ウィンドウの大きさを合わせる */
+  fit(): void {
+    const win = this.win;
+    if (!win || win.closed) return;
+    const { width, height } = this.screen.outerSize;
+    const dw = width - win.innerWidth;
+    const dh = height - win.innerHeight;
+    if (dw !== 0 || dh !== 0) {
+      try {
+        win.resizeBy(dw, dh);
+      } catch {
+        // 大きさを変えられないウィンドウもある（Picture-in-Picture はユーザー操作が必要）
+      }
+    }
+  }
+
+  setTitle(title: string): void {
+    if (this.win && !this.win.closed) this.win.document.title = title || "ニコ生タイピング";
+  }
+
+  close(): void {
+    const win = this.win;
+    this.returnHome();
+    win?.close();
+  }
+
+  /** 画面をこのページに戻す */
+  private returnHome(): void {
+    if (!this.win) return;
+    clearInterval(this.closedTimer);
+    this.win = null;
+    this.mount(this.home);
+    this.onChange(false);
+  }
+}
+
+/** このページのスタイルシートを別ウィンドウ用に複製する（開発時は <style>、本番は <link>） */
+function copyStyles(): Node[] {
+  const nodes: Node[] = [];
+  for (const el of document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style')) {
+    if (el instanceof HTMLLinkElement) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = el.href; // 絶対 URL
+      nodes.push(link);
+    } else {
+      const style = document.createElement("style");
+      style.textContent = el.textContent;
+      nodes.push(style);
+    }
+  }
+  return nodes;
+}

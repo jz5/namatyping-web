@@ -1,0 +1,263 @@
+/* 配信用の画面。配信用の別ウィンドウにもこのファイルを読み込む */
+
+.nt-screen {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+  line-height: 1.33;
+  user-select: none;
+  flex: none;
+}
+
+/* 画像・動画。分離表示のときは右側に置く */
+.nt-media {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: #000;
+}
+.nt-image,
+.nt-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--fit, contain);
+}
+.nt-image[hidden],
+.nt-video[hidden] {
+  display: none;
+}
+.nt-chroma {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: lime;
+}
+.nt-chroma[hidden] {
+  display: none;
+}
+
+.nt-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.nt-grid {
+  display: grid;
+  grid-template-columns: 100%;
+  transform-origin: 0 0;
+}
+
+/* WPF の DropShadowEffect（BlurRadius 8、ずらしなし）に近い影 */
+.nt-shadow {
+  filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000);
+}
+
+.nt-area {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.nt-scroll {
+  height: 100%;
+  overflow-y: hidden;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+}
+.nt-scroll:hover {
+  overflow-y: auto;
+}
+
+/* ---- ログ ---- */
+.nt-messages {
+  padding: 5px 10px;
+}
+.nt-message {
+  font-size: var(--message-size);
+  font-weight: bold;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.nt-disconnected {
+  position: absolute;
+  top: 10px;
+  right: 15px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 18px;
+  font-weight: bold;
+  pointer-events: none;
+}
+.nt-disconnected[hidden] {
+  display: none;
+}
+
+/* マウスを重ねたときだけ出るツールバー */
+.nt-toolbar {
+  position: absolute;
+  right: 20px;
+  bottom: 0;
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  padding: 2px;
+  background: #fffc;
+  border-radius: 3px;
+  z-index: 2;
+}
+.nt-area:hover > .nt-toolbar {
+  display: flex;
+}
+.nt-toolbar button,
+.nt-toolbar select {
+  font: 11px/1 system-ui, sans-serif;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 3px;
+  color: #000;
+  background: #eee;
+  border: 1px solid #999;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.nt-toolbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.nt-toolbar button.nt-on {
+  background: #9cf;
+  border-color: #369;
+}
+.nt-toolbar .nt-gap {
+  margin-top: 8px;
+}
+
+.nt-splitter {
+  cursor: row-resize;
+  background: transparent;
+  z-index: 1;
+}
+.nt-splitter:hover {
+  background: lightgray;
+}
+
+/* ---- 下半分：歌詞とランキング ---- */
+.nt-bottom {
+  position: relative;
+  display: grid;
+  grid-template: 100% / 100%;
+  min-height: 0;
+}
+.nt-bottom > * {
+  grid-area: 1 / 1;
+}
+.nt-bottom-rect {
+  background: #000;
+}
+.nt-bottom-rect[hidden],
+.nt-time[hidden] {
+  display: none;
+}
+.nt-time {
+  justify-self: end;
+  align-self: start;
+  padding: 0 5px;
+  font-size: 20px;
+  color: #000;
+  background: #fff7;
+  z-index: 1;
+}
+.nt-separate .nt-time {
+  background: #adadad;
+}
+
+.nt-lyrics-grid {
+  display: grid;
+  grid-template-rows: 1fr 26px;
+  transition: opacity 1s linear;
+}
+.nt-lyrics {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 5px 10px 6px;
+  overflow: hidden;
+  min-height: 0;
+}
+.nt-lyric {
+  width: 630px;
+  font-size: var(--lyric-size);
+  font-weight: bold;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nt-lyric span.nt-wiped {
+  color: orange;
+}
+.nt-lyric span.nt-wiping {
+  color: transparent;
+  background: linear-gradient(to right, orange var(--p, 0%), #fff var(--p, 0%));
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.nt-title {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 5px;
+  font-size: 15px;
+  opacity: 0;
+  transition: opacity 0.5s linear;
+}
+.nt-title.nt-shown {
+  opacity: 1;
+  transition: opacity 1.5s linear;
+}
+
+.nt-ranking-grid {
+  transition: opacity 1s linear;
+}
+.nt-ranking {
+  padding: 5px 10px;
+}
+.nt-rank {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+  font-size: var(--ranking-size);
+  font-weight: bold;
+}
+.nt-rank .nt-red {
+  color: red;
+}
+
+/* 開始：歌詞を 1 秒で出し、ランキングは 1 秒後に薄くして隠す */
+.nt-playing .nt-lyrics-grid {
+  opacity: 1;
+}
+.nt-playing .nt-ranking-grid {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.1s linear 1s,
+    visibility 0s linear 1.1s;
+}
+/* 終了：歌詞を 1 秒で消し、ランキングを出す */
+.nt-ranking-mode .nt-lyrics-grid {
+  opacity: 0;
+}
+.nt-ranking-mode .nt-ranking-grid {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.9s linear 0.1s;
+}
+/* 最後の歌詞を出したらタイトルを出し、ランキングを隠す */
+.nt-title-shown .nt-ranking-grid {
+  visibility: hidden;
+}
