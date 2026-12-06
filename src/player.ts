@@ -93,7 +93,9 @@ export class MediaPlayer implements Player {
 
   seek(seconds: number): void {
     if (this.url === null) return;
-    this.el.currentTime = Math.max(0, seconds);
+    const pos = Math.max(0, seconds);
+    this.el.currentTime = pos;
+    if (this.moving) this.moving.time = pos;
   }
 
   /** 再生しているはずか（別ウィンドウへ移したときの再開に使う） */

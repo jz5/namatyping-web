@@ -14,7 +14,7 @@ export interface SavedSetlistEntry {
   file: string;
   level?: number;
   dir?: FileSystemDirectoryHandle;
-  /** フォルダからまとめて追加したサブフォルダの曲：選んだ親フォルダと、サブフォルダの名前（dir より先に使う） */
+  /** フォルダからまとめて追加したサブフォルダの曲：選んだ親フォルダと、サブフォルダの名前（親フォルダの許可 1 回でたどる） */
   parent?: FileSystemDirectoryHandle;
   subdir?: string;
   handles?: FileSystemFileHandle[];
@@ -41,7 +41,7 @@ export function extractSavableEntries(items: readonly SetlistItem[]): SavedSetli
   const out: SavedSetlistEntry[] = [];
   for (const item of items) {
     if (item.source.parentHandle && item.source.subdir !== undefined) {
-      out.push({ title: item.title, file: item.file, level: item.level, dir: item.source.dirHandle, parent: item.source.parentHandle, subdir: item.source.subdir });
+      out.push({ title: item.title, file: item.file, level: item.level, parent: item.source.parentHandle, subdir: item.source.subdir });
     } else if (item.source.dirHandle) {
       out.push({ title: item.title, file: item.file, level: item.level, dir: item.source.dirHandle });
     } else if (item.source.fileHandles && item.source.fileHandles.length > 0) {

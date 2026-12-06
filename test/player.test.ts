@@ -122,4 +122,14 @@ describe("画面を移すときの再生位置", () => {
     expect(el.volume).toBe(0.3);
     expect(el.playbackRate).toBe(2);
   });
+
+  it("移している最中に seek() したら、読み込み直したあとも seek 先の位置を保つ", async () => {
+    const { el, p } = setup();
+    const done = p.keepStateDuring(() => {}, 50);
+    el.reset();
+    p.seek(45);
+    el.loaded();
+    await done;
+    expect(el.currentTime).toBe(45);
+  });
 });
