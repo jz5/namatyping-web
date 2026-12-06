@@ -117,4 +117,14 @@ describe("吹き出しを出す", () => {
     expect(balloon()!.querySelector("img")).toBeNull();
     expect(balloon()!.textContent).toBe("<img src=x>");
   });
+
+  it("待つあいだに要素が消えたり隠れたりしたら出さない", () => {
+    vi.useFakeTimers();
+    document.body.insertAdjacentHTML("beforeend", `<button id="b6" title="消えるボタン"></button>`);
+    const b = document.getElementById("b6")!;
+    hover(b);
+    b.remove();
+    vi.advanceTimersByTime(300);
+    expect(balloon()!.hidden).toBe(true);
+  });
 });

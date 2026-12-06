@@ -109,4 +109,17 @@ describe("画面を移すときの再生位置", () => {
     await done;
     expect(el.currentTime).toBe(0);
   });
+
+  it("移している最中に音量や速度を変えたら、読み込み直したあとも変えた値を保つ", async () => {
+    const { el, p } = setup();
+    p.volume = 0.8;
+    const done = p.keepStateDuring(() => {}, 50);
+    el.reset();
+    p.volume = 0.3;
+    p.speed = 2;
+    el.loaded();
+    await done;
+    expect(el.volume).toBe(0.3);
+    expect(el.playbackRate).toBe(2);
+  });
 });

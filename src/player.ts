@@ -41,7 +41,9 @@ export class MediaPlayer implements Player {
     if (v <= 0) {
       this.el.pause();
     } else {
-      this.el.playbackRate = Math.min(MAX_RATE, Math.max(MIN_RATE, v));
+      const rate = Math.min(MAX_RATE, Math.max(MIN_RATE, v));
+      this.el.playbackRate = rate;
+      if (this.moving) this.moving.rate = rate;
       if (this.wantPlaying && this.el.paused) void this.el.play().catch(() => {});
     }
   }
@@ -51,7 +53,9 @@ export class MediaPlayer implements Player {
   }
 
   set volume(v: number) {
-    this.el.volume = Math.min(1, Math.max(0, v));
+    const clamped = Math.min(1, Math.max(0, v));
+    this.el.volume = clamped;
+    if (this.moving) this.moving.volume = clamped;
   }
 
   load(file: File, isVideo: boolean): void {
