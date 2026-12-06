@@ -517,11 +517,13 @@ export class Screen {
     return div;
   }
 
-  /** 下位は名前を出さず、人数だけにする */
+  /** 下位は名前を出さず、順位の範囲と人数だけにする（同点がまたがると、上の行と同じ順位から始まることがある） */
   private rankingRestItem(users: User[]): HTMLElement {
     const div = document.createElement("div");
     div.className = "nt-rank nt-rank-rest nt-shadow";
-    div.textContent = `${this.game.displayRank(users[0]) ?? ""}位以下 ${users.length}人`;
+    const first = this.game.displayRank(users[0]) ?? "";
+    const last = this.game.displayRank(users[users.length - 1]) ?? "";
+    div.textContent = `${first === last ? `${first}位` : `${first}〜${last}位`} ${users.length}人`;
     return div;
   }
 

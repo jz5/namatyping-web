@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { APP_TITLE, APP_VERSION, ChatSource, Game, Rating, rankingSteps, type Player, type User } from "../src/core/game";
 import { parseLrc, parseReplacementWords, wipeChars, type Lyrics } from "../src/core/lyrics";
-import { parseSize } from "../src/core/settings";
+import { LIMITS, parseSize } from "../src/core/settings";
 import { formatTime, roundHalfEven, toHiragana, toLyricsWords } from "../src/core/text";
 
 const LRC = `[00:01:00]Hello[00:01:50] World's[00:02:00] ＡＢＣ１２３[00:03:00]
@@ -347,7 +347,7 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
       setTime(time() + 100);
       game.tick();
     }
-    expect(end - start).toBeLessThanOrEqual(30000);
+    expect(end - start).toBeLessThanOrEqual(LIMITS.durationSecondsLimitDisplayingRanking * 1000);
     const kinds = [...game.rankedSteps].reverse().map((s) => [s.kind, s.users.length]);
     // 出した順（下位から）：人数だけの 1 行 → 2 人ずつ 20 行 → 1 人ずつ 10 行
     expect(kinds[0]).toEqual(["rest", 950]);
@@ -365,6 +365,6 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
     const many = Array.from({ length: 31 }, (_, i) => ({ id: `u${i}` }) as unknown as User);
     const steps = rankingSteps(many);
     expect(steps.map((s) => [s.kind, s.users.length])).toEqual([...Array(10).fill(["single", 1]), ...Array(10).fill(["group", 2]), ["group", 1]]);
-    expect(steps.reduce((t, s) => t + s.delayMs, 0)).toBeLessThanOrEqual(30000);
+    expect(steps.reduce((t, s) => t + s.delayMs, 0)).toBeLessThanOrEqual(LIMITS.durationSecondsLimitDisplayingRanking * 1000);
   });
 });

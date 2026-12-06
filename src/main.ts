@@ -1292,12 +1292,17 @@ async function publishResults(): Promise<void> {
   // サーバーは同じ放送の結果をまとめるのに使い、番組 ID そのものは保存しない
   const program = (currentPlay?.program || (receiver && game.connected ? connectedProgram : "")) || undefined;
   const data = resultsData();
-  // 放送にまとまるときは、合計ランキング用の仮 ID を付ける
-  const pids = program ? participantIds(program) : undefined;
+  // 放送にまとまるときは、合計ランキング用の仮 ID を付ける（resultsData() と同じ時点の参加者で作る）。
+  // 作れなかったら（localStorage や crypto.subtle が使えないなど）仮 ID なしで公開する。合計ランキングは名前でまとめる
+  let pids: Promise<string[] | null> = Promise.resolve(null);
+  try {
+    if (program) pids = participantIds(program).catch(() => null);
+  } catch {
+    // 仮 ID なし
+  }
   $<HTMLButtonElement>("publish-results").disabled = true;
   try {
-    // 作れなかったら（crypto.subtle が使えないなど）仮 ID なしで公開する。合計ランキングは名前でまとめる
-    const ids = pids ? await pids.catch(() => null) : null;
+    const ids = await pids;
     if (ids) data.ranking.forEach((r, i) => Object.assign(r, { pid: ids[i] }));
     const res = await fetch("/play/api/results", {
       method: "POST",
