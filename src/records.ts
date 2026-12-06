@@ -173,3 +173,94 @@ export function mergeRecords(a: SongRecord | null, b: SongRecord): SongRecord {
     players,
   };
 }
+
+// ---- 参加者ごとの戦績（採点・記録ツール用） ----
+
+export interface PlayerSongEntry {
+  songKey: string;
+  title: string;
+  best: number;
+  bestAt: string;
+  last: number;
+  lastAt: string;
+  plays: number;
+  isSongBest: boolean;
+  history: { score: number; at: string }[];
+}
+
+export interface PlayerSummary {
+  userId: string;
+  name: string;
+  /** 記録のある曲数 */
+  songs: number;
+  /** 延べプレイ回数 */
+  totalPlays: number;
+  /** 自己ベストの平均点（四捨五入） */
+  avgBest: number;
+  /** この曲の最高点を持っている曲の数 */
+  crowns: number;
+  lastPlayedAt: string;
+  /** 自己ベストの高い順 */
+  entries: PlayerSongEntry[];
+}
+
+/** 曲ごとの記録から、参加者ごとの戦績をまとめる（曲数・延べ回数・平均自己ベストの順） */
+export function summarizePlayers(songs: readonly SongRecord[]): PlayerSummary[] {
+  const map = new Map<string, { userId: string; name: string; lastPlayedAt: string; entries: PlayerSongEntry[] }>();
+  for (const s of songs) {
+    for (const [userId, p] of Object.entries(s.players)) {
+      let row = map.get(userId);
+      if (!row) {
+        row = { userId, name: p.name, lastPlayedAt: p.lastAt, entries: [] };
+        map.set(userId, row);
+      } else if (p.lastAt > row.lastPlayedAt) {
+        row.name = p.name;
+        row.lastPlayedAt = p.lastAt;
+      }
+      row.entries.push({
+        songKey: s.key,
+        title: s.title,
+        best: p.best,
+        bestAt: p.bestAt,
+        last: p.last,
+        lastAt: p.lastAt,
+        plays: p.plays,
+        isSongBest: s.best !== null && s.best.userId === userId && s.best.score === p.best,
+        history: p.history,
+      });
+    }
+  }
+  return [...map.values()]
+    .map((r): PlayerSummary => {
+      const entries = [...r.entries].sort((a, b) => b.best - a.best || b.plays - a.plays);
+      const totalPlays = entries.reduce((n, e) => n + e.plays, 0);
+      const avgBest = entries.length > 0 ? Math.round(entries.reduce((n, e) => n + e.best, 0) / entries.length) : 0;
+      const crowns = entries.filter((e) => e.isSongBest).length;
+      return {
+        userId: r.userId,
+        name: r.name,
+        songs: entries.length,
+        totalPlays,
+        avgBest,
+        crowns,
+        lastPlayedAt: r.lastPlayedAt,
+        entries,
+      };
+    })
+    .sort((a, b) => b.totalPlays - a.totalPlays || b.avgBest - a.avgBest || (a.lastPlayedAt < b.lastPlayedAt ? 1 : a.lastPlayedAt > b.lastPlayedAt ? -1 : 0));
+}
+
+/** 名前・ユーザー ID で参加者を絞り込む（全角・半角、大小文字、ひらがな・カタカナを区別しない） */
+export function matchesPlayerQuery(p: Pick<PlayerSummary, "name" | "userId">, query: string): boolean {
+  const q = normalizeQuery(query);
+  if (q === "") return true;
+  return normalizeQuery(p.name).includes(q) || normalizeQuery(p.userId).includes(q);
+}
+
+function normalizeQuery(s: string): string {
+  return s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/\s+/g, "");
+}

@@ -9,7 +9,16 @@
  */
 import { applyIcons } from "./icons";
 import { DEMO_PROGRAM, groupByBroadcast, indexedDbPlays, parsePlaysFile, playsFile, sheetText, toTsv, totals, type Broadcast, type PlayLog } from "./plays";
-import { indexedDbRecords, type SongRecord } from "./records";
+import {
+  exportRecords,
+  indexedDbRecords,
+  matchesPlayerQuery,
+  mergeRecords,
+  parseRecordsFile,
+  summarizePlayers,
+  type PlayerSummary,
+  type SongRecord,
+} from "./records";
 import { stars } from "./core/songInfo";
 import { startAnalytics } from "./analytics";
 
@@ -34,7 +43,7 @@ function selectTab(tab: HTMLButtonElement): void {
     t.tabIndex = on ? 0 : -1;
     $(t.getAttribute("aria-controls")!).hidden = !on;
   }
-  if (tab.id === "tab-songs") void loadSongs();
+  if (tab.id === "tab-songs" || tab.id === "tab-players") void loadSongs();
 }
 for (const t of tabs) t.addEventListener("click", () => selectTab(t));
 document.querySelector('[role="tablist"]')!.addEventListener("keydown", (e) => {
@@ -354,11 +363,19 @@ async function importFiles(files: File[]): Promise<void> {
 let songs: SongRecord[] = [];
 let currentSong: string | null = null;
 let songTable: (string | number | null)[][] = [];
+let playerSummaries: PlayerSummary[] = [];
+let currentPlayer: string | null = null;
+let playerTable: (string | number | null)[][] = [];
 
 async function loadSongs(): Promise<void> {
-  songs = (await recordStore.all().catch(() => [])).sort((a, b) => (a.lastPlayedAt < b.lastPlayedAt ? 1 : -1));
+  songs = (await recordStore.all().catch(() => [])).sort((a, b) => (a.lastPlayedAt < b.lastPlayedAt ? 1 : a.lastPlayedAt > b.lastPlayedAt ? -1 : 0));
   $("songs-empty").hidden = songs.length > 0;
+  $<HTMLButtonElement>("records-export").disabled = songs.length === 0;
+  playerSummaries = summarizePlayers(songs);
   renderSongs();
+  renderSong();
+  renderPlayers();
+  renderPlayer();
 }
 
 function renderSongs(): void {
@@ -408,6 +425,93 @@ $("copy-song-table").addEventListener("click", async () => {
   }
 });
 
+// 曲ごとの記録のバックアップ書き出し・読み込み
+$("records-export").addEventListener("click", async () => {
+  const allSongs = await recordStore.all().catch(() => []);
+  if (allSongs.length === 0) return;
+  const now = new Date();
+  const data = exportRecords(allSongs, now.toISOString());
+  download(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }), `namatyping-records-${now.toISOString().slice(0, 10)}.json`);
+  status(`${allSongs.length} 曲の記録を書き出しました`);
+});
+$("records-import").addEventListener("click", () => $<HTMLInputElement>("records-import-input").click());
+$<HTMLInputElement>("records-import-input").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const imported = parseRecordsFile(await file.text());
+    for (const song of imported) await recordStore.put(mergeRecords(await recordStore.get(song.key), song));
+    await loadSongs();
+    status(`${imported.length} 曲の記録を読み込みました`);
+  } catch (err) {
+    status(`読み込めませんでした：${err instanceof Error ? err.message : String(err)}`, true);
+  }
+});
+
+// ---- 参加者ごとの戦績 ----
+
+function renderPlayers(): void {
+  const query = $<HTMLInputElement>("player-search").value;
+  const filtered = playerSummaries.filter((p) => matchesPlayerQuery(p, query));
+  const empty = $("players-empty");
+  empty.hidden = filtered.length > 0;
+  if (filtered.length === 0) {
+    empty.textContent = playerSummaries.length === 0 ? "まだ記録はありません。番組に接続して曲を流すと、参加者ごとの戦績を見られます。" : "条件に合う参加者が見つかりません。";
+  }
+  $("players").replaceChildren(
+    ...filtered.map((p) => {
+      const b = el(
+        "button",
+        { type: "button", className: "song-item" },
+        el("strong", {}, p.name),
+        el("small", {}, `${p.songs} 曲・${p.totalPlays} 回・平均ベスト ${p.avgBest} 点${p.crowns > 0 ? `・最高点 ${p.crowns} 曲` : ""}`),
+      );
+      b.setAttribute("aria-pressed", String(p.userId === currentPlayer));
+      b.addEventListener("click", () => {
+        currentPlayer = p.userId;
+        renderPlayers();
+        renderPlayer();
+      });
+      return el("li", {}, b);
+    }),
+  );
+}
+
+function renderPlayer(): void {
+  const p = playerSummaries.find((x) => x.userId === currentPlayer);
+  const t = $<HTMLTableElement>("player-table");
+  if (!p) {
+    currentPlayer = null;
+    $("player-title").textContent = "参加者を選んでください";
+    $("player-sub").textContent = "左で参加者を選ぶと、これまでの参加曲・自己ベスト・前回の点数を出します。";
+    playerTable = [];
+    $<HTMLButtonElement>("copy-player-table").disabled = true;
+    t.replaceChildren();
+    return;
+  }
+  $("player-title").textContent = p.name;
+  $("player-sub").textContent =
+    `${p.songs} 曲・延べ ${p.totalPlays} 回・平均自己ベスト ${p.avgBest} 点${p.crowns > 0 ? `・この曲の最高点 ${p.crowns} 曲` : ""}（ID: ${p.userId}）`;
+  playerTable = [
+    ["曲名", "自己ベスト", "前回", "回数", "最高点", "最近の点数（新しい順）"],
+    ...p.entries.map((e) => [e.title || "（曲名なし）", e.best, e.last, e.plays, e.isSongBest ? "★" : "", e.history.map((h) => h.score).join(" ")]),
+  ];
+  renderTable(t, playerTable, { numeric: [1, 2, 3], muted: [5] });
+  $<HTMLButtonElement>("copy-player-table").disabled = p.entries.length === 0;
+}
+
+$<HTMLInputElement>("player-search").addEventListener("input", () => renderPlayers());
+$("copy-player-table").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(toTsv(playerTable));
+    status("表をコピーしました");
+  } catch {
+    status("クリップボードへのコピーに失敗しました", true);
+  }
+});
+
 // ---- はじめ ----
 
 void (async () => {
@@ -423,7 +527,11 @@ void (async () => {
 
 // 本体のタブで曲を流して控えが増えたら、このタブに戻ってきたときに読み直す
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") void reload();
+  if (document.visibilityState !== "visible") return;
+  void reload();
+  if ($("tab-songs").getAttribute("aria-selected") === "true" || $("tab-players").getAttribute("aria-selected") === "true") {
+    void loadSongs();
+  }
 });
 
 startAnalytics();
