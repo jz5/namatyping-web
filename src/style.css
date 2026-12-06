@@ -138,6 +138,15 @@ button.primary {
 button.primary:hover:not(:disabled) {
   background: #1d4ed8;
 }
+/* 取り消しにくい操作（ログアウトなど） */
+button.danger {
+  color: #fff;
+  background: #c62828;
+  border-color: #c62828;
+}
+button.danger:hover:not(:disabled) {
+  background: #a51d1d;
+}
 button.big {
   height: 38px;
   padding: 0 16px;

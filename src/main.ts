@@ -187,9 +187,17 @@ async function renderAuth(): Promise<void> {
   }
 }
 $("login").addEventListener("click", startLogin);
-$("logout").addEventListener("click", async () => {
+// すぐにはログアウトせず、確かめてから（押し間違えると、配信中に接続や公開ができなくなるため）
+const logoutDialog = $<HTMLDialogElement>("logout-dialog");
+$("logout").addEventListener("click", () => {
+  logoutDialog.returnValue = "";
+  logoutDialog.showModal();
+});
+logoutDialog.addEventListener("close", async () => {
+  if (logoutDialog.returnValue !== "logout") return;
   await logout();
   await renderAuth();
+  game.setStatus("ログアウトしました");
 });
 {
   const err = new URLSearchParams(location.search).get("error");
