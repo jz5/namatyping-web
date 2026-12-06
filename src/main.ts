@@ -23,7 +23,7 @@ import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
 import { AUDIO_EXTENSIONS, findCandidates, loadLyrics, readLyricsFiles, VIDEO_EXTENSIONS, type Lyrics } from "./core/lyrics";
 import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
 import { formatTime, linesWithoutBlank } from "./core/text";
-import { CommentReceiver, CommentSource, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
+import { CommentReceiver, CommentSource, disconnectMessage, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
 import { MediaPlayer } from "./player";
 import { Screen } from "./screen";
 import { startAnalytics } from "./analytics";
@@ -132,6 +132,7 @@ let receiver: CommentReceiver | null = null;
 let connectedProgram = ""; // 接続中の番組 ID（表示用）
 let connectedProgramTitle = ""; // 接続中の番組のタイトル（採点結果の控えに残す）
 let connecting = false;
+let reconnectingText = ""; // 自動再接続中の表示（空なら再接続中ではない）
 let loggedIn = false;
 let injectedNo = -1; // 入力したコメントの番号（負の数で減らしていく）
 
@@ -242,29 +243,43 @@ async function connect(): Promise<void> {
         }),
       onLog: (m) => console.debug("[nicolive]", m),
       onStats: () => {},
-      onConnectionChange: (connected) => {
+      onConnectionChange: (connected, reason) => {
         game.setConnected(connected);
         if (connected) {
+          reconnectingText = "";
           connectedProgram = lv;
           connectedProgramTitle = program.title ?? "";
           game.setStatus(`接続しました: ${lv}`);
-        } else if (receiver === r) {
-          receiver = null;
-          game.setStatus("切断しました");
           renderButtons();
+        } else if (receiver === r && !r.isReconnecting) {
+          receiver = null;
+          reconnectingText = "";
+          game.setStatus(disconnectMessage(reason));
+          renderButtons();
+          if (reason === "UNAUTHORIZED") void renderAuth();
         }
+      },
+      onReconnecting: (attempt, max) => {
+        if (receiver !== r) return;
+        reconnectingText = `再接続中… (${attempt}/${max})`;
+        game.setStatus(`接続が切れました。再接続しています（${attempt}/${max}）…`);
+        renderButtons();
       },
     });
     r.broadcasterId = program.broadcasterId ?? "";
     receiver = r;
-    await r.start(url);
+    await r.start(url, { getUrl: () => fetchWebSocketUrl(lv) });
     game.recommendDisablingCommentFilter();
   } catch (e) {
     receiver?.stop();
     receiver = null;
+    reconnectingText = "";
     const code = e instanceof NicoliveError ? e.code : "";
     if (code === "PROGRAM_NOT_BEGUN" || code === "PROGRAM_ENDED") game.setStatus(`「${id}」は現在配信中ではありません。`);
-    else if (code !== "") game.setStatus(code);
+    else if (code === "UNAUTHORIZED") {
+      game.setStatus("ログインの有効期限が切れました。「ニコニコにログイン」でログインし直してください");
+      void renderAuth();
+    } else if (code !== "") game.setStatus(code);
     else game.setStatus(e instanceof Error ? e.message : String(e));
   } finally {
     connecting = false;
@@ -276,6 +291,7 @@ function disconnect(showMessage = true): void {
   if (!receiver) return;
   const r = receiver;
   receiver = null;
+  reconnectingText = "";
   r.stop();
   game.setConnected(false);
   if (showMessage) game.setStatus("切断しました");
@@ -310,6 +326,8 @@ $("logout").addEventListener("click", () => {
 });
 logoutDialog.addEventListener("close", async () => {
   if (logoutDialog.returnValue !== "logout") return;
+  // ログアウトしたら番組の接続も切る（つないだままだと、再接続のたびにログインの期限切れで失敗する）
+  disconnect(false);
   try {
     await logout();
     game.setStatus("ログアウトしました");
@@ -1608,7 +1626,7 @@ function renderButtons(): void {
   $("disconnect").hidden = !receiver;
   const connected = !!receiver && game.connected;
   $("conn-state").classList.toggle("on", connected);
-  $("conn-text").textContent = connected ? `接続中: ${connectedProgram}` : connecting ? "接続しています…" : "未接続";
+  $("conn-text").textContent = connected ? `接続中: ${connectedProgram}` : reconnectingText || (connecting ? "接続しています…" : "未接続");
   set("open", !game.playing && !screen.countingDown);
   set("open-files", !game.playing && !screen.countingDown);
   set("play", game.canPlay && player.hasAudio && !screen.countingDown);
