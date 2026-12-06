@@ -84,6 +84,7 @@ function mountScreen(container: HTMLElement): void {
       resumeClick = { doc, fn };
       doc.addEventListener("click", fn, { once: true });
     });
+  autoStop.migrate();
 }
 const broadcast = new BroadcastWindow(screen, screenHome, mountScreen, (open) => {
   stage.classList.toggle("popped", open);
@@ -362,7 +363,8 @@ async function openFolder(): Promise<void> {
     } catch {
       return; // キャンセル
     }
-    await openSource(await sourceFromDirectory(dir));
+    const [source] = await reuseKnownSources([await sourceFromDirectory(dir)]);
+    await openSource(source);
   } else {
     $<HTMLInputElement>("folder-input").click();
   }
@@ -462,11 +464,11 @@ function saveSetlist(): void {
 }
 
 /**
- * すでにセットリストにある曲と同じフォルダなら、その FileSource を使う。
+ * すでにセットリストや読み込み済みの曲にあるものと同じフォルダなら、その FileSource を使う。
  * セットリストは FileSource が同じかどうかで重複を見るので、同じフォルダを 2 回足しても重ならないようにする
  */
 async function reuseKnownSources(sources: FileSource[]): Promise<FileSource[]> {
-  const known = [...new Set(setlist.list.items.map((i) => i.source))].filter((s) => s.dirHandle);
+  const known = [...new Set([...setlist.list.items.map((i) => i.source), ...(loadedSong ? [loadedSong.source] : [])])].filter((s) => s.dirHandle);
   const out: FileSource[] = [];
   for (const source of sources) {
     let same: FileSource | undefined;
@@ -537,8 +539,9 @@ async function restoreSavedSetlist(): Promise<void> {
     const sources = await reuseKnownSources([...new Set(restored.map((r) => r.source))]);
     const map = new Map([...new Set(restored.map((r) => r.source))].map((s, i) => [s, sources[i]]));
     restorePending = false;
+    savedSetlistEntries = [];
     setlist.setSavedCount(0);
-    setlist.addItems(restored.map((r) => ({ ...r, source: map.get(r.source) ?? r.source })));
+    setlist.addItems(restored.map((r) => ({ ...r, source: map.get(r.source) ?? r.source })), false);
     // ここからは今のリスト（読めなかった曲は除く）を保存する
     saveSetlist();
     game.setStatus(
@@ -667,7 +670,12 @@ screen.video.addEventListener("error", () => {
 });
 screen.video.addEventListener("loadedmetadata", renderButtons);
 // セットリストに次の曲があるときは自動で終了しない（「終了して次の曲へ」で続けて、最後にまとめて発表できるように）
-const autoStop = new AutoStopController(game, () => setlist.list.current !== null && setlist.list.next !== null);
+// 配信用ウィンドウ表示中も間引かれにくいよう、表示先のウィンドウのタイマーを使う
+const autoStop = new AutoStopController(
+  game,
+  () => setlist.list.current !== null && setlist.list.next !== null,
+  () => screen.window,
+);
 screen.video.addEventListener("ended", () => autoStop.onMediaEnded());
 
 /** 読み込む候補が複数あるときに選んでもらう */
@@ -716,7 +724,8 @@ document.addEventListener("drop", async (e) => {
   );
   const dir = handles.find((h) => h?.kind === "directory") as FileSystemDirectoryHandle | undefined;
   if (dir) {
-    await openSource(await sourceFromDirectory(dir));
+    const [source] = await reuseKnownSources([await sourceFromDirectory(dir)]);
+    await openSource(source);
     return;
   }
   // ファイルを落とした場合も、ハンドルがあれば「再読み込み」で編集後の内容を読める
@@ -1584,7 +1593,7 @@ function drawReplacedLyricsView(): void {
 async function renderReplacedLyrics(reload = true): Promise<void> {
   const lyrics = game.lyrics;
   if (!lyrics) return;
-  if (reload && !game.playing) {
+  if (reload && !game.playing && !screen.countingDown) {
     const r = await readLyricsFiles(lyrics); // 置換ファイル・歌詞を読み直す（編集を反映する）
     if (!r.ok && r.message) alert(r.message);
     if (r.ok) {
@@ -1596,7 +1605,7 @@ async function renderReplacedLyrics(reload = true): Promise<void> {
   drawReplacedLyricsView();
 }
 $("show-lyrics").addEventListener("click", async () => {
-  await renderReplacedLyrics(!game.playing);
+  await renderReplacedLyrics(!game.playing && !screen.countingDown);
   $<HTMLDialogElement>("lyrics-dialog").showModal();
 });
 $("reload-lyrics").addEventListener("click", () => void renderReplacedLyrics(true));
@@ -1653,7 +1662,7 @@ function renderButtons(): void {
   set("play", game.canPlay && player.hasAudio && !screen.countingDown);
   set("stop", game.playing || screen.countingDown);
   set("show-lyrics", game.loaded);
-  set("reload-lyrics", game.loaded && !game.playing);
+  set("reload-lyrics", game.loaded && !game.playing && !screen.countingDown);
   // セットリストは、再生中かどうかで押せるボタンが変わるときだけ描き直す
   const setlistKey = `${game.playing}:${screen.countingDown}:${game.loaded}`;
   if (setlistKey !== lastSetlistKey) {

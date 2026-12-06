@@ -86,6 +86,14 @@ type QueryLocalFonts = () => Promise<LocalFontData[]>;
 const CACHE_KEY = "namatyping-font-names";
 const READ_CONCURRENCY = 3;
 
+function defaultStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export class FontCatalog {
   private readonly entries = new Map<string, FontEntry>();
   private readonly listeners = new Set<() => void>();
@@ -93,13 +101,15 @@ export class FontCatalog {
   localState: "none" | "loading" | "loaded" | "failed" = "none";
   /** 読み込み中の、名前を読み終えた数と全体の数 */
   progress = { done: 0, total: 0 };
+  private storage: Storage | null;
 
   constructor(
     check: InstalledCheck = canvasCheck(),
     private readonly query: QueryLocalFonts | undefined = (window as Window & { queryLocalFonts?: QueryLocalFonts })
       .queryLocalFonts?.bind(window),
-    private storage: Storage | null = globalThis.localStorage ?? null,
+    storage?: Storage | null,
   ) {
+    this.storage = storage === undefined ? defaultStorage() : storage;
     for (const f of KNOWN_FONTS) if (check(f.family)) this.entries.set(f.family, f);
   }
 

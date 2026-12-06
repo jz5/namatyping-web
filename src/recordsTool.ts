@@ -498,7 +498,7 @@ function renderPlayer(): void {
   }
   $("player-title").textContent = p.name;
   $("player-sub").textContent =
-    `${p.songs} 曲・延べ ${p.totalPlays} 回・平均自己ベスト ${p.avgBest} 点${p.crowns > 0 ? `・この曲の最高点 ${p.crowns} 曲` : ""}（ID: ${p.userId}）`;
+    `${p.songs} 曲・延べ ${p.totalPlays} 回・平均自己ベスト ${p.avgBest} 点${p.crowns > 0 ? `・最高点 ${p.crowns} 曲` : ""}（ID: ${p.userId}）`;
   playerTable = [
     ["曲名", "自己ベスト", "前回", "回数", "最高点", "最近の点数（新しい順）"],
     ...p.entries.map((e) => [e.title || "（曲名なし）", e.best, e.last, e.plays, e.isSongBest ? "★" : "", e.history.map((h) => h.score).join(" ")]),

@@ -88,4 +88,48 @@ describe("曲終了時の自動終了とお知らせ", () => {
     expect(ctrl.pending).toBe(false);
     expect(game.statusMessage).toBe("");
   });
+
+  it("待機中にウィンドウが切り替わったら、元のタイマーを止めて残り時間で新しいウィンドウに移す", () => {
+    vi.useFakeTimers();
+    const game = new Game({ ...DEFAULT_SETTINGS, autoStopDelaySeconds: 5 });
+    game.player = { hasAudio: true, position: 0, duration: 10, play() {}, pause() {}, seek() {} };
+    game.load({
+      title: "テスト曲",
+      offset: 0,
+      speed: 1,
+      wipeEnabled: false,
+      lines: [{ textWithTimeTag: "[00:00:00]あ", timePosition: 0, text: "あ", words: ["あ"], yomi: ["あ"] }],
+      replacementWords: [],
+      lyricsFile: "a.lrc",
+      replacementWordsFile: "a.repl.txt",
+      source: { label: "", names: () => [], get: async () => null },
+    });
+    const makeHost = () => {
+      const cleared: unknown[] = [];
+      return {
+        cleared,
+        setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+        clearTimeout: (id: ReturnType<typeof setTimeout>) => {
+          cleared.push(id);
+          clearTimeout(id);
+        },
+      };
+    };
+    const hostA = makeHost();
+    const hostB = makeHost();
+    let current = hostA;
+    const ctrl = new AutoStopController(game, () => false, () => current);
+
+    game.play();
+    ctrl.onMediaEnded();
+    vi.advanceTimersByTime(2000);
+    current = hostB;
+    ctrl.migrate();
+    expect(hostA.cleared).toHaveLength(1);
+    expect(game.playing).toBe(true);
+    vi.advanceTimersByTime(2999);
+    expect(game.playing).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(game.playing).toBe(false);
+  });
 });
