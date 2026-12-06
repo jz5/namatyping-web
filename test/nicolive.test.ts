@@ -52,4 +52,26 @@ describe("CommentReceiver", () => {
     ws.onclose?.({ code: 1000 });
     await expect(p).rejects.toThrow("WebSocket 切断（1000）");
   });
+
+  it("stop() 後に seat が届いても keepSeat タイマーを作り直さない", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("WebSocket", FakeWebSocket);
+      const receiver = new CommentReceiver({ onComment() {}, onLog() {}, onStats() {} });
+      const p = receiver.start("wss://example.com/ws");
+      const ws = FakeWebSocket.last!;
+      ws.onopen?.();
+      receiver.stop();
+      // 閉じる直前にキューに残っていた seat が届いたケース
+      ws.readyState = FakeWebSocket.OPEN;
+      ws.onmessage?.({ data: JSON.stringify({ type: "seat", data: { keepIntervalSec: 1 } }) });
+      ws.onclose?.({ code: 1000 });
+      await expect(p).rejects.toThrow("WebSocket 切断（1000）");
+      const before = ws.sent.length;
+      vi.advanceTimersByTime(5000);
+      expect(ws.sent.length).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
