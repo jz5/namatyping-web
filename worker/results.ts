@@ -211,25 +211,29 @@ export async function broadcastRanking(
     const live = liveItems(index?.items ?? []);
     if (live.some((s) => s.id === id)) items = live;
   }
-  const loaded = await Promise.all(
-    items.map(async (s) => {
-      if (s.id === id) return stored;
-      return env.RESULTS.get<Stored>(`results:${s.id}`, "json").catch(() => {
-        failed = true;
-        return null;
-      });
-    }),
-  );
+  // KV の一括取得（1 回で最大 100 キー）を使い、曲が多くても Workers のサブリクエスト上限（無料枠 50）を超えないようにする
+  const KV_BULK_LIMIT = 100;
+  const otherKeys = items.filter((s) => s.id !== id).map((s) => `results:${s.id}`);
+  const fetched = new Map<string, Stored | null>();
+  for (let i = 0; i < otherKeys.length; i += KV_BULK_LIMIT) {
+    const chunk = otherKeys.slice(i, i + KV_BULK_LIMIT);
+    const batch = await env.RESULTS.get<Stored>(chunk, "json").catch(() => {
+      failed = true;
+      return null;
+    });
+    if (batch) for (const [k, v] of batch) fetched.set(k, v);
+  }
   const songs: BroadcastSongRanking[] = [];
-  loaded.forEach((st, i) => {
-    if (!st) return;
+  for (const s of items) {
+    const st = s.id === id ? stored : (fetched.get(`results:${s.id}`) ?? null);
+    if (!st) continue;
     songs.push({
-      id: items[i].id,
+      id: s.id,
       title: st.data.title,
       playedAt: st.data.playedAt,
       ranking: st.data.ranking.filter((r) => isNamed(r.name)).map((r) => ({ name: r.name, score: r.score, ...(r.pid ? { pid: r.pid } : {}) })),
     });
-  });
+  }
   const res = Response.json(
     { songs, missing: items.length - songs.length },
     { headers: { "Cache-Control": `public, max-age=${BROADCAST_RANKING_MAX_AGE}` } },

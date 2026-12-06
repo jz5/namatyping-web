@@ -1204,6 +1204,8 @@ $("clear-records").addEventListener("click", () => void clearRecords());
 // ---- 採点結果の公開（Web 版で追加） ----
 
 let published: { id: string; url: string } | null = null;
+/** 採点結果の公開リクエスト送信中（ランキング表示の更新でボタンが再度押せないようにする） */
+let publishing = false;
 const PUBLISH_NOTE = $("publish-note").textContent ?? "";
 /** 公開の結果を知らせる。ダイアログの下のステータスバーは見えないので、ダイアログの中にも出す */
 function publishMessage(message: string, isError = false): void {
@@ -1228,7 +1230,7 @@ const DEMO_NOTE = "デモの採点結果は、サーバーには送らず、こ�
 
 function renderPublish(): void {
   const canPublish = !game.playing && game.songResults.length > 0;
-  $<HTMLButtonElement>("publish-results").disabled = !canPublish || !!published;
+  $<HTMLButtonElement>("publish-results").disabled = !canPublish || !!published || publishing;
   $<HTMLButtonElement>("clear-records").disabled = game.playing || !game.hasRecords;
   $("publish-url").hidden = !published;
   const link = $<HTMLAnchorElement>("publish-link");
@@ -1278,6 +1280,7 @@ function participantIds(program: string): Promise<string[]> {
 }
 
 async function publishResults(): Promise<void> {
+  if (publishing || published) return;
   if (isDemoResult()) {
     publishDemo();
     renderPublish();
@@ -1300,7 +1303,8 @@ async function publishResults(): Promise<void> {
   } catch {
     // 仮 ID なし
   }
-  $<HTMLButtonElement>("publish-results").disabled = true;
+  publishing = true;
+  renderPublish();
   try {
     const ids = await pids;
     if (ids) data.ranking.forEach((r, i) => Object.assign(r, { pid: ids[i] }));
@@ -1322,6 +1326,7 @@ async function publishResults(): Promise<void> {
     if (game.playing || (currentPlay?.id ?? null) !== playId) return;
     publishMessage(e instanceof Error ? e.message : String(e), true);
   } finally {
+    publishing = false;
     renderPublish();
   }
 }

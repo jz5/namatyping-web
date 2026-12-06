@@ -16,7 +16,15 @@ const { publish, get, remove, userKey, broadcastKey, pageMeta, broadcastRanking 
 
 class MemoryKV {
   data = new Map<string, string>();
-  async get(key: string, type?: string) {
+  async get(key: string | string[], type?: string): Promise<unknown> {
+    if (Array.isArray(key)) {
+      const out = new Map<string, unknown>();
+      for (const k of key) {
+        const v = this.data.get(k);
+        out.set(k, v === undefined ? null : type === "json" ? JSON.parse(v) : v);
+      }
+      return out;
+    }
     const v = this.data.get(key);
     if (v === undefined) return null;
     return type === "json" ? JSON.parse(v) : v;
@@ -271,8 +279,8 @@ describe("採点結果の公開", () => {
 
         // 読み取りに失敗した曲があれば、キャッシュしない
         const get0 = kv.get.bind(kv);
-        kv.get = async (key: string, type?: string) => {
-          if (key === `results:${a}`) throw new Error("KV error");
+        kv.get = async (key: string | string[], type?: string) => {
+          if (Array.isArray(key) ? key.includes(`results:${a}`) : key === `results:${a}`) throw new Error("KV error");
           return get0(key, type);
         };
         const partial = (await (await broadcastRanking(req(b), b, env, ctx, cache)).json()) as { missing: number };
@@ -295,6 +303,43 @@ describe("採点結果の公開", () => {
         const head = await broadcastRanking(req(b, "HEAD"), b, env, ctx, cache);
         expect(head.status).toBe(200);
         expect(await head.text()).toBe("");
+      });
+
+      it("55 曲あっても KV の一括取得を使い、get 呼び出しは 3 回（50 回未満）に収まる", async () => {
+        const ids: string[] = [];
+        const bkey = await broadcastKey(env, "u1", "lv-many");
+        const expiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
+        const items: { id: string; title: string; playedAt: string; expiresAt: string }[] = [];
+        for (let i = 0; i < 55; i++) {
+          const id = `Song${String(i).padStart(6, "0")}`;
+          const playedAt = new Date(Date.UTC(2026, 11, 6, 12, i)).toISOString();
+          ids.push(id);
+          items.push({ id, title: `曲 ${i + 1}`, playedAt, expiresAt });
+          kv.data.set(
+            `results:${id}`,
+            JSON.stringify({
+              owner: "owner-hash",
+              createdAt: playedAt,
+              expiresAt,
+              broadcast: bkey,
+              data: { title: `曲 ${i + 1}`, playedAt, ranking: [entry("たろう", 100 + i)] },
+            }),
+          );
+        }
+        kv.data.set(`broadcast:${bkey}`, JSON.stringify({ items }));
+
+        let getCalls = 0;
+        const get0 = kv.get.bind(kv);
+        kv.get = async (key: string | string[], type?: string) => {
+          getCalls++;
+          return get0(key, type);
+        };
+        const res = await broadcastRanking(req(ids[0]), ids[0], env);
+        expect(res.status).toBe(200);
+        const data = (await res.json()) as { songs: { id: string }[]; missing: number };
+        expect(data.songs).toHaveLength(55);
+        expect(data.missing).toBe(0);
+        expect(getCalls).toBe(3);
       });
     });
 
