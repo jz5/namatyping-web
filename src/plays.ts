@@ -76,8 +76,13 @@ export function parsePlaysFile(text: string): PlayLog[] {
 export function playFileName(p: Pick<PlayLog, "startedAt" | "title">, now = new Date(p.startedAt)): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-  const title = (p.title || "曲名なし").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 40);
+  const clean = (p.title || "曲名なし").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
+  const title = [...clean].slice(0, 40).join("");
   return `namatyping-${stamp}-${title}.json`;
+}
+
+function compareStr(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 // ---- 配信ごとにまとめる ----
@@ -91,17 +96,19 @@ export interface Broadcast {
   plays: PlayLog[];
 }
 
-/** 控えを配信（番組）ごとにまとめる。新しい配信が先 */
+/** 控えを配信（番組）ごとにまとめる。いちばん新しい曲がある配信が先 */
 export function groupByBroadcast(plays: PlayLog[]): Broadcast[] {
   const map = new Map<string, Broadcast>();
-  for (const p of [...plays].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))) {
+  for (const p of [...plays].sort((a, b) => compareStr(a.startedAt, b.startedAt))) {
     const key = p.programId || `local-${localDate(p.startedAt)}`;
     let b = map.get(key);
     if (!b) map.set(key, (b = { key, programId: p.programId, programTitle: p.programTitle, plays: [] }));
     if (p.programTitle) b.programTitle = p.programTitle;
     b.plays.push(p);
   }
-  return [...map.values()].sort((a, b) => (a.plays[0].startedAt < b.plays[0].startedAt ? 1 : -1));
+  return [...map.values()].sort((a, b) =>
+    compareStr(b.plays[b.plays.length - 1].startedAt, a.plays[a.plays.length - 1].startedAt),
+  );
 }
 
 function localDate(iso: string): string {
@@ -127,7 +134,7 @@ export interface TotalRow {
  * 名前は、いちばん新しい曲で使った名前にする。
  */
 export function totals(plays: PlayLog[]): TotalRow[] {
-  const ordered = [...plays].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
+  const ordered = [...plays].sort((a, b) => compareStr(a.startedAt, b.startedAt));
   const rows = new Map<string, Omit<TotalRow, "rank">>();
   ordered.forEach((p, i) => {
     for (const r of p.results) {

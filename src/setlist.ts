@@ -2,7 +2,9 @@
  * セットリスト（Web 版で追加）
  *
  * 何曲か続けて遊ぶ配信のために、読み込んだ曲を並べておき、順に読み込めるようにする。
- * 曲のファイルはブラウザの中にあるものを指すだけなので、ページを読み込み直すと消える。
+ * 曲のファイルはブラウザの中にあるものを指すだけ。Chrome・Edge でフォルダやファイルのハンドルがあるときは、
+ * リストをブラウザに保存しておき、ページを読み込み直したあと、許可をもらって復元できる（src/setlistStore.ts）。
+ * ハンドルのないブラウザ（Firefox・Safari など）では、ページを読み込み直すと消える。
  * 通しのランキング（何曲かの合計点数）を出すボタンも、ここに置く。
  */
 import type { FileSource } from "./core/files";
@@ -74,8 +76,12 @@ export interface SetlistActions {
   addFolder?(): void;
   /** 保存してある前回のセットリストを復元する */
   restore?(): void;
+  /** 保存してある前回のセットリストを、復元せずに消す */
+  discardSaved?(): void;
   /** リストの並び・項目が変わったとき（保存用） */
   onListChange?(items: readonly SetlistItem[]): void;
+  /** カウントダウン中など、曲の読み込みやランキング操作を止めたいとき true */
+  isBusy?(): boolean;
 }
 
 /** セットリストの欄 */
@@ -89,6 +95,7 @@ export class SetlistPanel {
   private readonly addButton: HTMLButtonElement;
   private readonly addFolderButton: HTMLButtonElement | null = null;
   private readonly restoreButton: HTMLButtonElement | null = null;
+  private readonly discardButton: HTMLButtonElement | null = null;
   private readonly restoreRow: HTMLElement | null = null;
   private readonly nextButton: HTMLButtonElement;
   private readonly skipButton: HTMLButtonElement;
@@ -122,7 +129,13 @@ export class SetlistPanel {
     if (this.actions.restore) {
       this.restoreButton = button("files", "前回のセットリストを復元", () => this.actions.restore!());
       this.restoreButton.title = "前回のセットリストを復元：前回のセットリストをブラウザから復元します（ファイル読み取りの許可が必要です）";
-      this.restoreRow = row(this.restoreButton);
+      const restoreButtons = [this.restoreButton];
+      if (this.actions.discardSaved) {
+        this.discardButton = button("trash", "前回の分を消す", () => this.actions.discardSaved!());
+        this.discardButton.title = "前回の分を消す：前回のセットリストを復元せずに消します。消すまでは、今のリストは保存しません";
+        restoreButtons.push(this.discardButton);
+      }
+      this.restoreRow = row(...restoreButtons);
       this.restoreRow.hidden = true;
     }
     this.nextButton = button("play", "次の曲を読み込む", () => {
@@ -137,7 +150,9 @@ export class SetlistPanel {
     this.skipRow = row(this.skipButton);
     const empty = document.createElement("p");
     empty.className = "setlist-empty";
-    empty.textContent = "まだ曲がありません。曲を読み込んで追加するか、フォルダからまとめて追加してください。";
+    empty.textContent = this.addFolderButton
+      ? "まだ曲がありません。曲を読み込んで追加するか、フォルダからまとめて追加してください。"
+      : "まだ曲がありません。曲を読み込んで追加してください。";
 
     // 手順（曲がないときは開いておく）
     const summary = document.createElement("summary");
@@ -221,7 +236,7 @@ export class SetlistPanel {
 
   render(): void {
     const g = this.game;
-    const busy = g.playing;
+    const busy = g.playing || (this.actions.isBusy?.() ?? false);
     this.ol.replaceChildren(
       ...this.list.items.map((item, i) => {
         const li = document.createElement("li");
@@ -269,13 +284,14 @@ export class SetlistPanel {
     this.addButton.disabled = !loaded || this.list.items.some((i) => i.source === loaded.source && i.file === loaded.file);
     if (this.addFolderButton) this.addFolderButton.disabled = busy;
     if (this.restoreRow && this.restoreButton) {
-      const showRestore = this.list.items.length === 0 && this.savedCount > 0;
-      this.restoreRow.hidden = !showRestore;
+      // 復元するか消すかを選ぶまで出しておく（今のリストがあれば、復元した曲はその後ろに足す）
+      this.restoreRow.hidden = this.savedCount === 0;
       this.restoreButton.disabled = busy;
+      if (this.discardButton) this.discardButton.disabled = busy;
       this.restoreButton.lastChild!.textContent = `前回のセットリストを復元（${this.savedCount} 曲）`;
     }
     this.nextButton.disabled = busy || !this.list.next;
-    this.skipRow.hidden = !busy;
+    this.skipRow.hidden = !g.playing;
     this.skipButton.lastChild!.textContent = this.list.next ? "終了して次の曲へ" : "ランキングなしで終了";
     const next = this.list.next;
     this.nextInfo.textContent = next ? `次の曲：${next.title || next.file}` : this.list.items.length > 0 && this.list.current ? "これが最後の曲です" : "";

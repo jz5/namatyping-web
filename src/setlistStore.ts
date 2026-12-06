@@ -14,6 +14,9 @@ export interface SavedSetlistEntry {
   file: string;
   level?: number;
   dir?: FileSystemDirectoryHandle;
+  /** フォルダからまとめて追加したサブフォルダの曲：選んだ親フォルダと、サブフォルダの名前（dir より先に使う） */
+  parent?: FileSystemDirectoryHandle;
+  subdir?: string;
   handles?: FileSystemFileHandle[];
 }
 
@@ -37,7 +40,9 @@ export function indexedDbSetlist(): SetlistStore {
 export function extractSavableEntries(items: readonly SetlistItem[]): SavedSetlistEntry[] {
   const out: SavedSetlistEntry[] = [];
   for (const item of items) {
-    if (item.source.dirHandle) {
+    if (item.source.parentHandle && item.source.subdir !== undefined) {
+      out.push({ title: item.title, file: item.file, level: item.level, dir: item.source.dirHandle, parent: item.source.parentHandle, subdir: item.source.subdir });
+    } else if (item.source.dirHandle) {
       out.push({ title: item.title, file: item.file, level: item.level, dir: item.source.dirHandle });
     } else if (item.source.fileHandles && item.source.fileHandles.length > 0) {
       out.push({ title: item.title, file: item.file, level: item.level, handles: item.source.fileHandles });
@@ -77,42 +82,65 @@ export async function restoreSetlistEntries(
 ): Promise<{ restored: RestoredEntry[]; skipped: number }> {
   const restored: RestoredEntry[] = [];
   let skipped = 0;
-  // 同じフォルダの曲は 1 つの FileSource を共有する
-  const dirSources = new Map<FileSystemDirectoryHandle, FileSource>();
+  // 許可の結果はハンドルごとに 1 回だけ聞く（断られたフォルダを曲の数だけ聞き直さない）
+  const permission = new Map<FileSystemHandle, Promise<boolean>>();
+  const readable = (h: FileSystemHandle) => {
+    let p = permission.get(h);
+    if (!p) {
+      p = ensureReadable(h as PermissionHandle);
+      permission.set(h, p);
+    }
+    return p;
+  };
+  // 同じフォルダの曲は 1 つの FileSource を共有する（読めなかったフォルダは null を覚えておく）
+  const dirSources = new Map<FileSystemDirectoryHandle, Promise<FileSource | null>>();
+  const subSources = new Map<FileSystemDirectoryHandle, Map<string, Promise<FileSource | null>>>();
+  const fromDir = (dir: FileSystemDirectoryHandle) => {
+    let p = dirSources.get(dir);
+    if (!p) {
+      p = readable(dir).then((ok) => (ok ? sourceFromDirectory(dir).catch(() => null) : null));
+      dirSources.set(dir, p);
+    }
+    return p;
+  };
+  const fromSubdir = (parent: FileSystemDirectoryHandle, name: string) => {
+    let byName = subSources.get(parent);
+    if (!byName) subSources.set(parent, (byName = new Map()));
+    let p = byName.get(name);
+    if (!p) {
+      p = readable(parent).then(async (ok): Promise<FileSource | null> => {
+        if (!ok) return null;
+        try {
+          // 親フォルダの許可で、中のサブフォルダも読める
+          const sub = await parent.getDirectoryHandle(name);
+          return { ...(await sourceFromDirectory(sub)), parentHandle: parent, subdir: name };
+        } catch {
+          return null; // 移動・削除されたフォルダ
+        }
+      });
+      byName.set(name, p);
+    }
+    return p;
+  };
 
   for (const e of entries) {
-    if (e.dir) {
-      let source = dirSources.get(e.dir);
-      if (!source) {
-        if (!(await ensureReadable(e.dir as PermissionHandle))) {
-          skipped++;
-          continue;
-        }
-        try {
-          source = await sourceFromDirectory(e.dir);
-          dirSources.set(e.dir, source);
-        } catch {
-          skipped++;
-          continue;
-        }
-      }
-      restored.push({ title: e.title, source, file: e.file, level: e.level });
+    let source: FileSource | null = null;
+    if (e.parent && e.subdir !== undefined) {
+      source = await fromSubdir(e.parent, e.subdir);
+    } else if (e.dir) {
+      source = await fromDir(e.dir);
     } else if (e.handles && e.handles.length > 0) {
       let ok = true;
       for (const h of e.handles) {
-        if (!(await ensureReadable(h as PermissionHandle))) {
+        if (!(await readable(h))) {
           ok = false;
           break;
         }
       }
-      if (!ok) {
-        skipped++;
-        continue;
-      }
-      restored.push({ title: e.title, source: sourceFromFileHandles(e.handles), file: e.file, level: e.level });
-    } else {
-      skipped++;
+      if (ok) source = sourceFromFileHandles(e.handles);
     }
+    if (source) restored.push({ title: e.title, source, file: e.file, level: e.level });
+    else skipped++;
   }
   return { restored, skipped };
 }

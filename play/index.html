@@ -189,7 +189,14 @@
                 <option value="fill">引き伸ばす</option>
               </select>
             </label>
-            <label class="field row"><input name="separateMedia" type="checkbox" /> 画像・動画をウィンドウ右に分離し、代わりにグリーンバックを表示する</label>
+            <label class="field row"><input name="separateMedia" type="checkbox" /> 画像・動画をウィンドウ右に分離し、代わりにクロマキー背景を表示する</label>
+            <div class="field row indent" id="chroma-color-row">
+              <label for="chroma-color">クロマキーの色:</label>
+              <input id="chroma-color" name="chromaColor" type="color" />
+              <button type="button" class="chroma-preset" data-chroma="#00ff00">緑</button>
+              <button type="button" class="chroma-preset" data-chroma="#0000ff">青</button>
+              <button type="button" class="chroma-preset" data-chroma="#ff00ff">マゼンタ</button>
+            </div>
             <label class="field row">歌詞・ランキング背景の不透明度:
               <input name="bottomGridOpacity" type="range" min="0" max="1" step="0.01" />
               <span id="opacity-value"></span>
@@ -381,8 +388,13 @@
     <dialog id="lyrics-dialog">
       <form method="dialog">
         <h2 id="lyrics-dialog-title"></h2>
+        <div class="lyrics-tools">
+          <span id="lyrics-unreplaced-summary" class="lyrics-summary"></span>
+          <label class="lyrics-filter"><input id="lyrics-only-unreplaced" type="checkbox" /> 置換漏れ候補だけ表示</label>
+        </div>
         <pre id="lyrics-text"></pre>
         <div class="buttons">
+          <button id="copy-missing-repl" type="button" class="start" title="読みが未登録の漢字を「漢字,」の形式でコピーします（.repl.txt に貼り付けて編集できます）">未登録の漢字をコピー</button>
           <button id="reload-lyrics" type="button" title="置換ファイルと歌詞ファイルを読み直します">再読み込み</button>
           <button value="close">閉じる</button>
         </div>

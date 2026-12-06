@@ -1,7 +1,7 @@
 /**
  * セットリストの一括追加とリロード復元（src/setlistStore.ts・src/core/files.ts）
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collectDirectorySources, sourceFromDirectory, sourceFromFileHandles, sourceFromFiles } from "../src/core/files";
 import { extractSavableEntries, restoreSetlistEntries, type SavedSetlistEntry } from "../src/setlistStore";
 
@@ -71,5 +71,56 @@ describe("セットリストの一括追加と復元", () => {
     expect(skipped).toBe(1);
     expect(restored.map((r) => r.title)).toEqual(["A", "B", "D"]);
     expect(restored[0].source).toBe(restored[1].source);
+  });
+
+  it("まとめて追加したサブフォルダは、親フォルダとサブフォルダの名前で保存する", async () => {
+    const sub = fakeDirHandle("A曲", [fakeFileHandle("a.lrc", "[00:00:00]a")]);
+    const root = fakeDirHandle("親フォルダ", [sub]);
+    const [, subSource] = await collectDirectorySources(root);
+    const [entry] = extractSavableEntries([{ key: 1, title: "A", source: subSource, file: "a.lrc" }]);
+    expect(entry).toMatchObject({ parent: root, subdir: "A曲" });
+  });
+
+  it("サブフォルダの曲は、親フォルダに 1 回だけ許可をもらって名前でたどる", async () => {
+    const subA = fakeDirHandle("A曲", [fakeFileHandle("a.lrc", "[00:00:00]a")]);
+    const subB = fakeDirHandle("B曲", [fakeFileHandle("b.lrc", "[00:00:00]b")]);
+    const root = fakeDirHandle("親フォルダ", [subA, subB]);
+    const request = vi.fn(async () => "granted" as PermissionState);
+    Object.assign(root, {
+      queryPermission: async () => "prompt",
+      requestPermission: request,
+      getDirectoryHandle: async (name: string) => {
+        const h = [subA, subB].find((d) => d.name === name);
+        if (!h) throw new DOMException("not found", "NotFoundError");
+        return h;
+      },
+    });
+    const subPerm = vi.fn(async () => "prompt" as PermissionState);
+    Object.assign(subA, { requestPermission: subPerm });
+    Object.assign(subB, { requestPermission: subPerm });
+
+    const { restored, skipped } = await restoreSetlistEntries([
+      { title: "A", file: "a.lrc", parent: root, subdir: "A曲", dir: subA },
+      { title: "B", file: "b.lrc", parent: root, subdir: "B曲", dir: subB },
+      { title: "消えた曲", file: "x.lrc", parent: root, subdir: "消えたフォルダ" },
+    ]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(subPerm).not.toHaveBeenCalled();
+    expect(restored.map((r) => r.title)).toEqual(["A", "B"]);
+    expect(restored[0].source.subdir).toBe("A曲");
+    expect(skipped).toBe(1);
+  });
+
+  it("許可を断られたフォルダは、曲の数だけ聞き直さない", async () => {
+    const denied = fakeDirHandle("拒否フォルダ", [fakeFileHandle("a.lrc", ""), fakeFileHandle("b.lrc", "")], "denied");
+    const request = vi.fn(async () => "denied" as PermissionState);
+    Object.assign(denied, { queryPermission: async () => "prompt", requestPermission: request });
+    const { restored, skipped } = await restoreSetlistEntries([
+      { title: "A", file: "a.lrc", dir: denied },
+      { title: "B", file: "b.lrc", dir: denied },
+    ]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(restored).toEqual([]);
+    expect(skipped).toBe(2);
   });
 });

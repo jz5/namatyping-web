@@ -73,12 +73,14 @@ describe("採点結果のページ", () => {
     expect(new URL(href).searchParams.get("url")).toContain("/play/r/Abcdefghij");
   });
 
-  it("名前で探せる（ひらがな・カタカナ、全角・半角を区別しない）", () => {
+  it("名前で探せる（ひらがな・カタカナ、全角・半角を区別しない）。1 人に絞れたら判定も出す", () => {
+    document.getElementById("detail-section")!.hidden = true;
     const input = document.querySelector<HTMLInputElement>("#name-search")!;
     input.value = "タロウ";
     input.dispatchEvent(new Event("input"));
     expect(document.querySelector<HTMLTableRowElement>("#ranking tr")!.hidden).toBe(false);
     expect(document.getElementById("search-count")!.textContent).toBe("1 人");
+    expect(document.getElementById("detail-section")!.hidden).toBe(false);
     input.value = "はなこ";
     input.dispatchEvent(new Event("input"));
     expect(document.querySelector<HTMLTableRowElement>("#ranking tr")!.hidden).toBe(true);

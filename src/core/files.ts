@@ -19,6 +19,12 @@ export interface FileSource {
   /** リロード後の復元に使うハンドル（File System Access API のときだけ） */
   readonly dirHandle?: FileSystemDirectoryHandle;
   readonly fileHandles?: FileSystemFileHandle[];
+  /**
+   * フォルダからまとめて追加したサブフォルダのとき、選んだ親フォルダとサブフォルダの名前。
+   * 復元では親フォルダに 1 回だけ許可をもらい、名前でたどる（サブフォルダごとに許可を聞かないため）
+   */
+  readonly parentHandle?: FileSystemDirectoryHandle;
+  readonly subdir?: string;
 }
 
 const norm = (p: string) =>
@@ -112,7 +118,7 @@ export async function collectDirectorySources(dir: FileSystemDirectoryHandle): P
   subdirs.sort((a, b) => a.name.localeCompare(b.name, "ja"));
   for (const sub of subdirs) {
     try {
-      sources.push(await sourceFromDirectory(sub));
+      sources.push({ ...(await sourceFromDirectory(sub)), parentHandle: dir, subdir: sub.name });
     } catch {
       // 読めないフォルダは飛ばす
     }
