@@ -24,6 +24,8 @@ export interface Settings {
   singlePlayTextBoxFontSize: number;
   /** 画像・動画を右に分離し、代わりにグリーンバックを表示する */
   separateMedia: boolean;
+  /** 分離表示時のクロマキー背景色（#rrggbb。既定は緑 #00ff00。Web 版で追加） */
+  chromaColor: string;
   liveProgramId: string;
   showSinglePlayBar: boolean;
   showTestBar: boolean;
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showTimeOnLyricsGrid: true,
   singlePlayTextBoxFontSize: 12,
   separateMedia: false,
+  chromaColor: "#00ff00",
   liveProgramId: "",
   showSinglePlayBar: false,
   showTestBar: false,
@@ -173,6 +176,7 @@ export function loadSettings(): Settings {
       if (typeof saved[k] === typeof DEFAULT_SETTINGS[k]) (s as Record<string, unknown>)[k] = saved[k];
     }
     for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
+    s.chromaColor = normalizeColor(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor;
     if (s.confettiAmount !== "low" && s.confettiAmount !== "normal") s.confettiAmount = DEFAULT_SETTINGS.confettiAmount;
     if (![0, 3, 5].includes(s.countdownSeconds)) s.countdownSeconds = DEFAULT_SETTINGS.countdownSeconds;
     if (![0, 0.1, 0.2, 0.3, 0.5].includes(s.liveTopHideRatio)) s.liveTopHideRatio = DEFAULT_SETTINGS.liveTopHideRatio;
