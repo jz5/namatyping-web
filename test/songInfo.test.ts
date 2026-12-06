@@ -108,7 +108,11 @@ describe("曲ごとの記録", () => {
   it("書き出して読み込み、今の記録と合わせる", () => {
     const a = applyPlay(null, song, [{ userId: "a", name: "A", score: 500 }], "2026-12-01T00:00:00Z").record;
     const b = applyPlay(null, song, [{ userId: "a", name: "A2", score: 900 }, { userId: "z", name: "Z", score: 300 }], "2026-12-03T00:00:00Z").record;
-    const [imported] = parseRecordsFile(JSON.stringify(exportRecords([b], "x")));
+    const {
+      songs: [imported],
+      skipped,
+    } = parseRecordsFile(JSON.stringify(exportRecords([b], "x")));
+    expect(skipped).toBe(0);
     const m = mergeRecords(a, imported);
     expect(m.players.a).toMatchObject({ name: "A2", best: 900, last: 900 });
     expect(m.players.a.history.map((h) => h.score)).toEqual([900, 500]);

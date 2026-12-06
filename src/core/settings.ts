@@ -61,6 +61,8 @@ export interface Settings {
   effectShortcuts: boolean;
   /** 開始前のカウントダウンの秒数（0 でしない） */
   countdownSeconds: number;
+  /** 曲の再生が終わったあと、自動で終了してランキングを出すまでの待ち秒数（0 で自動終了しない） */
+  autoStopDelaySeconds: number;
   /** プレイ中に上位 3 人を出す */
   showLiveTop: boolean;
   /** 配信用ウィンドウのタイトルとアドレス欄に出す文字（{曲名} は曲名に置き換える。空なら曲名） */
@@ -120,6 +122,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoConfetti: true,
   effectShortcuts: false,
   countdownSeconds: 3,
+  autoStopDelaySeconds: 0,
   showLiveTop: true,
   liveTopHideRatio: 0.2,
   broadcastCaption: "",
@@ -173,12 +176,30 @@ export function loadSettings(): Settings {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
     const s = { ...DEFAULT_SETTINGS };
     for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
-      if (typeof saved[k] === typeof DEFAULT_SETTINGS[k]) (s as Record<string, unknown>)[k] = saved[k];
+      const v = saved[k];
+      if (typeof v !== typeof DEFAULT_SETTINGS[k]) continue;
+      if (typeof v === "number" && !Number.isFinite(v)) continue;
+      (s as Record<string, unknown>)[k] = v;
     }
+    const clampInt = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+    const minFont = LIMITS.minFontSizeExclusive + 1;
+    s.messageFontSize = clampInt(s.messageFontSize, minFont, LIMITS.maxFontSize);
+    s.lyricFontSize = clampInt(s.lyricFontSize, minFont, LIMITS.maxFontSize);
+    s.rankingFontSize = clampInt(s.rankingFontSize, minFont, LIMITS.maxFontSize);
+    s.recentLyricLineCount = clampInt(s.recentLyricLineCount, 1, LIMITS.maxRecentLyricLineCount);
+    s.windowWidth = clampInt(s.windowWidth, LIMITS.minWindowWidth, LIMITS.maxWindowWidth);
+    s.windowHeight = clampInt(s.windowHeight, LIMITS.minWindowHeight, LIMITS.maxWindowHeight);
+    s.bottomGridOpacity = clamp(s.bottomGridOpacity, 0, 1);
+    s.volume = clamp(s.volume, 0, 1);
+    s.effectVolume = clamp(s.effectVolume, 0, 1);
+    if (!SINGLE_PLAY_FONT_SIZES.includes(s.singlePlayTextBoxFontSize)) s.singlePlayTextBoxFontSize = DEFAULT_SETTINGS.singlePlayTextBoxFontSize;
+    if (s.mediaStretch !== "uniform" && s.mediaStretch !== "fill") s.mediaStretch = DEFAULT_SETTINGS.mediaStretch;
     for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
     s.chromaColor = normalizeColor(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor;
     if (s.confettiAmount !== "low" && s.confettiAmount !== "normal") s.confettiAmount = DEFAULT_SETTINGS.confettiAmount;
     if (![0, 3, 5].includes(s.countdownSeconds)) s.countdownSeconds = DEFAULT_SETTINGS.countdownSeconds;
+    if (![0, 3, 5, 10].includes(s.autoStopDelaySeconds)) s.autoStopDelaySeconds = DEFAULT_SETTINGS.autoStopDelaySeconds;
     if (![0, 0.1, 0.2, 0.3, 0.5].includes(s.liveTopHideRatio)) s.liveTopHideRatio = DEFAULT_SETTINGS.liveTopHideRatio;
     return s;
   } catch {
