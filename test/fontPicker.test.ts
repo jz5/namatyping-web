@@ -101,6 +101,17 @@ describe("フォントの一覧", () => {
     expect(c2.nameOf("Test Mincho")).toBe("テスト明朝");
   });
 
+  it("キャッシュを止めると、読み込みが終わってもブラウザに書かない（データを消すとき）", async () => {
+    const storage = new MemoryStorage();
+    const font = localFont("Test Mincho", "Regular", "TestMincho-Regular", buildFont({ family: "Test Mincho", postscript: "TestMincho-Regular", familyJa: "テスト明朝" }));
+    const c = new FontCatalog(installed, async () => [font], storage as unknown as Storage);
+    const loading = c.loadLocal();
+    c.stopCaching();
+    await loading;
+    expect(c.nameOf("Test Mincho")).toBe("テスト明朝");
+    expect(storage.data.size).toBe(0);
+  });
+
   it("許可されなければ、失敗したことを知らせる", async () => {
     const c = new FontCatalog(installed, async () => Promise.reject(new Error("denied")), null);
     await c.loadLocal();

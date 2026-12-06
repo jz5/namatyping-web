@@ -4,6 +4,7 @@
  * 配信者が曲の終了後に採点結果を公開すると、参加者が見られるページ（/play/r/<ID>）ができる。
  * 結果は KV に保存し、30 日で消える。公開できるのはニコニコにログインしている人だけ。
  * 公開する内容は名前（参加者がコメントで付けたもの）と得点・判定の履歴だけで、ユーザー ID は含めない。
+ * 公開した配信者のユーザー ID も、そのままでは保存しない（userKey で鍵付きのハッシュにする）。
  * 打った言葉も含めない。Great の言葉を並べると歌詞になり、歌詞をこのサーバーで公開することになるため。
  * 代わりに、歌詞の何行目・何語目か（0 から数える）と、その行の時間を持つ。
  *
@@ -46,6 +47,7 @@ export interface Verdict {
 }
 
 interface Stored {
+  /** 公開した配信者（userKey で作ったもの。2026 年 12 月の変更より前に公開したものはユーザー ID のまま） */
   owner: string;
   createdAt: string;
   expiresAt: string;
@@ -77,8 +79,9 @@ export async function publish(request: Request, env: ResultsEnv): Promise<Respon
     return error(400, e instanceof Error ? e.message : "採点結果の形式が正しくありません");
   }
 
+  const owner = await userKey(env, session.userId);
   const day = new Date().toISOString().slice(0, 10);
-  const rateKey = `rate:${session.userId}:${day}`;
+  const rateKey = `rate:${owner}:${day}`;
   const count = Number((await env.RESULTS.get(rateKey)) ?? 0);
   if (count >= DAILY_LIMIT) return error(429, `公開できるのは 1 日 ${DAILY_LIMIT} 回までです`);
   await env.RESULTS.put(rateKey, String(count + 1), { expirationTtl: 60 * 60 * 48 });
@@ -86,7 +89,7 @@ export async function publish(request: Request, env: ResultsEnv): Promise<Respon
   const id = randomId();
   const now = new Date();
   const stored: Stored = {
-    owner: session.userId,
+    owner,
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + TTL_SECONDS * 1000).toISOString(),
     data,
@@ -114,9 +117,33 @@ export async function remove(request: Request, id: string, env: ResultsEnv): Pro
   if (!session) return error(401, "ログインしてください");
   const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json");
   if (!stored) return new Response(null, { status: 204 });
-  if (stored.owner !== session.userId) return error(403, "公開した本人だけが取り消せます");
+  // ユーザー ID のまま保存した古い結果（ハッシュにする前に公開したもの）も、本人なら取り消せる。
+  // 古い結果は 2027 年 1 月上旬までに 30 日の期限で消えるので、そのあとは userKey の比較だけでよい
+  const owner = await userKey(env, session.userId);
+  if (stored.owner !== owner && stored.owner !== session.userId) return error(403, "公開した本人だけが取り消せます");
   await env.RESULTS.delete(`results:${id}`);
   return new Response(null, { status: 204 });
+}
+
+/**
+ * 配信者のユーザー ID を、元に戻せない形にする（公開した結果の持ち主と、公開回数のカウントに使う）。
+ * 比べるだけなので、ユーザー ID そのものは要らない。ニコニコのユーザー ID は数字なので、ただのハッシュでは
+ * すべての番号を試すと元に戻せてしまう。そこで、サーバーだけが知る鍵で HMAC にする。
+ * 鍵はクライアントシークレットから導出する（シークレットを変えると、公開済みの結果は取り消せなくなる。30 日で消える）。
+ */
+export async function userKey(env: Env, userId: string): Promise<string> {
+  if (!env.NICO_CLIENT_SECRET) throw new Error("NICO_CLIENT_SECRET が設定されていません");
+  const text = new TextEncoder();
+  const ikm = await crypto.subtle.importKey("raw", text.encode(env.NICO_CLIENT_SECRET), "HKDF", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: text.encode("namatyping-web"), info: text.encode("user-id") },
+    ikm,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, text.encode(userId)));
+  return [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** 結果のページ。中身は results.html がブラウザで /play/api/results/<ID> から読む */

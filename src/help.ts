@@ -5,6 +5,9 @@
  * #broadcast のようにタブの中の見出しを指すリンクでは、そのタブを開いてから見出しまで動かす。
  * スクリプトが動かないときは、すべてのタブの中身を続けて表示する。
  */
+import { startAnalytics } from "./analytics";
+
+startAnalytics();
 
 const tabs = [...document.querySelectorAll<HTMLAnchorElement>('[role="tab"]')];
 const panels = [...document.querySelectorAll<HTMLElement>('[role="tabpanel"]')];

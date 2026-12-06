@@ -12,7 +12,7 @@ vi.mock("../worker/auth", () => ({
   },
 }));
 
-const { publish, get, remove } = await import("../worker/results");
+const { publish, get, remove, userKey } = await import("../worker/results");
 
 class MemoryKV {
   data = new Map<string, string>();
@@ -35,7 +35,7 @@ let kv: MemoryKV;
 
 beforeEach(() => {
   kv = new MemoryKV();
-  env = { NICO_CLIENT_ID: "x", RESULTS: kv as unknown as KVNamespace, ASSETS: {} as Fetcher };
+  env = { NICO_CLIENT_ID: "x", NICO_CLIENT_SECRET: "test-secret", RESULTS: kv as unknown as KVNamespace, ASSETS: {} as Fetcher };
 });
 
 const sample = {
@@ -113,6 +113,27 @@ describe("採点結果の公開", () => {
     expect((await del("u2")).status).toBe(403);
     expect((await del("u1")).status).toBe(204);
     expect((await get(id, env)).status).toBe(404);
+  });
+
+  it("配信者のユーザー ID は、鍵付きのハッシュにして保存する", async () => {
+    await publish(post(sample), env);
+    const saved = [...kv.data.entries()].map(([k, v]) => `${k} ${v}`).join("\n");
+    expect(saved).not.toContain("u1");
+    const owner = await userKey(env, "u1");
+    expect(owner).toMatch(/^[0-9a-f]{64}$/);
+    expect(saved).toContain(owner);
+    // 鍵が違えば別の値になる（鍵を知らなければ、ユーザー ID の番号を試しても同じ値を作れない）
+    expect(await userKey({ ...env, NICO_CLIENT_SECRET: "other" }, "u1")).not.toBe(owner);
+    expect(await userKey(env, "u2")).not.toBe(owner);
+  });
+
+  it("ハッシュにする前に公開した結果（ユーザー ID のまま）も、本人なら取り消せる", async () => {
+    kv.data.set("results:OldResult0", JSON.stringify({ owner: "u1", createdAt: "", expiresAt: "", data: sample }));
+    const del = (user: string) =>
+      remove(new Request(`${ORIGIN}/play/api/results/OldResult0`, { method: "DELETE", headers: { Origin: ORIGIN, "X-Test-User": user } }), "OldResult0", env);
+    expect((await del("u2")).status).toBe(403);
+    expect((await del("u1")).status).toBe(204);
+    expect(kv.data.has("results:OldResult0")).toBe(false);
   });
 
   it("1 日に公開できる回数に上限がある", async () => {

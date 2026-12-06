@@ -38,7 +38,7 @@
           <button id="gen-repl" type="button" role="menuitem" aria-describedby="d-repl"><i data-icon="file"></i><span class="menu-text">置換ファイル生成…<small id="d-repl">歌詞ファイル（.lrc）から置換ファイルを作る</small></span></button>
         </div>
         <button id="settings" type="button" class="icon-only" title="設定：画面の大きさ、フォント、画像・動画の表示方法など" aria-label="設定"><i data-icon="settings"></i></button>
-        <button id="help" type="button" class="icon-only" title="ヘルプ：使い方・Windows 版との違い・バージョン履歴・ライセンスを、別のタブで開きます" aria-label="ヘルプ"><i data-icon="help"></i></button>
+        <button id="help" type="button" class="icon-only" title="ヘルプ：使い方・Windows 版との違い・バージョン履歴・利用規約・プライバシー・ライセンスを、別のタブで開きます" aria-label="ヘルプ"><i data-icon="help"></i></button>
       </div>
       <div class="group account">
         <span id="account-status"></span>
@@ -266,6 +266,11 @@
               <small>バックアップや、ブラウザを変えるときのために、記録をファイルに書き出せます。読み込むと、今の記録と合わせます（自己ベストと最高点は高いほうを残します）。</small>
               <input id="records-import-input" type="file" accept=".json,application/json" hidden />
             </fieldset>
+            <fieldset class="field group-box">
+              <legend>このブラウザのデータ</legend>
+              <div class="field row"><button id="reset-all" type="button" class="danger-text"><i data-icon="trash"></i>すべてのデータを消す</button></div>
+              <small>ニコニコからログアウトし、このブラウザに保存した設定・曲ごとの記録・採点結果の控え・差し替えた効果音をすべて消して、最初の状態に戻します。共用のパソコンで使い終わったときなどに使ってください。公開した採点結果はサーバーにあるので、ここでは消えません（30 日で消えます）。</small>
+            </fieldset>
           </div>
         </div>
         <div class="buttons"><button value="close">閉じる</button></div>
@@ -275,7 +280,7 @@
     <dialog id="logout-dialog">
       <form method="dialog">
         <h2>ニコニコからログアウトしますか？</h2>
-        <p class="dialog-lead">ログアウトすると、番組に接続するときや採点結果を公開するときに、もう一度ログインが必要です。</p>
+        <p class="dialog-lead">ログアウトすると、番組に接続するときや採点結果を公開するときに、もう一度ログインが必要です。設定や記録は、このブラウザに残ります（すべて消すには、設定の「記録」タブの「すべてのデータを消す」を使います）。</p>
         <div class="buttons">
           <button value="cancel" autofocus>キャンセル</button>
           <button value="logout" class="danger"><i data-icon="logout"></i>ログアウト</button>

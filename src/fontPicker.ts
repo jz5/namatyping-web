@@ -98,9 +98,14 @@ export class FontCatalog {
     check: InstalledCheck = canvasCheck(),
     private readonly query: QueryLocalFonts | undefined = (window as Window & { queryLocalFonts?: QueryLocalFonts })
       .queryLocalFonts?.bind(window),
-    private readonly storage: Storage | null = globalThis.localStorage ?? null,
+    private storage: Storage | null = globalThis.localStorage ?? null,
   ) {
     for (const f of KNOWN_FONTS) if (check(f.family)) this.entries.set(f.family, f);
+  }
+
+  /** フォント名のキャッシュをもう書かない（このブラウザのデータを消すとき。読み込みの途中で書き戻さないように） */
+  stopCaching(): void {
+    this.storage = null;
   }
 
   get localSupported(): boolean {

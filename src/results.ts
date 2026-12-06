@@ -5,6 +5,7 @@
  */
 import "./results.css";
 import { cupSvg, rankChangeElement } from "./rankBadge";
+import { startAnalytics } from "./analytics";
 
 interface Entry {
   rank: number | null;
@@ -173,3 +174,5 @@ async function main(): Promise<void> {
 }
 
 void main();
+
+startAnalytics();

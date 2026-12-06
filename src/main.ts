@@ -25,6 +25,8 @@ import { formatTime, linesWithoutBlank } from "./core/text";
 import { CommentReceiver, CommentSource, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
 import { MediaPlayer } from "./player";
 import { Screen } from "./screen";
+import { startAnalytics } from "./analytics";
+import { resetBrowserData } from "./reset";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -285,14 +287,23 @@ $("logout").addEventListener("click", () => {
 });
 logoutDialog.addEventListener("close", async () => {
   if (logoutDialog.returnValue !== "logout") return;
-  await logout();
+  try {
+    await logout();
+    game.setStatus("ログアウトしました");
+  } catch {
+    game.setStatus("ログアウトできませんでした。時間をおいて、もう一度試してください");
+  }
   await renderAuth();
-  game.setStatus("ログアウトしました");
 });
 {
   const err = new URLSearchParams(location.search).get("error");
   if (err) {
     game.setStatus("ログインに失敗しました");
+    history.replaceState(null, "", location.pathname);
+  }
+  // 「すべてのデータを消す」で、データは消せたがログアウトできなかったとき
+  if (new URLSearchParams(location.search).get("reset") === "logout-failed") {
+    game.setStatus("このブラウザのデータは消しましたが、ログアウトできませんでした。もう一度ログアウトしてください");
     history.replaceState(null, "", location.pathname);
   }
 }
@@ -1538,11 +1549,37 @@ $("records-clear").addEventListener("click", async () => {
   game.setStatus("曲ごとの記録を消しました");
 });
 
+// ---- このブラウザのデータをすべて消す（Web 版で追加） ----
+
+let resetting = false;
+$("reset-all").addEventListener("click", async () => {
+  if (game.playing) {
+    game.setStatus("曲を終了してから消してください");
+    return;
+  }
+  const ok = await confirmAction(
+    "このブラウザのデータをすべて消しますか？",
+    "ニコニコからログアウトし、設定・曲ごとの記録・採点結果の控え・差し替えた効果音をすべて消して、ページを読み直します。消したデータは元に戻せません。公開した採点結果はサーバーにあるので消えません（取り消す場合は、先に取り消してください）。",
+    "すべて消す",
+  );
+  if (!ok) return;
+  resetting = true;
+  broadcast.close();
+  resultsWindow.close();
+  fontCatalog.stopCaching();
+  const { loggedOut } = await resetBrowserData({ storage: localStorage, indexedDB: globalThis.indexedDB ?? null, logout });
+  if (loggedOut) location.reload();
+  else location.replace(`${location.pathname}?reset=logout-failed`);
+});
+
 if (import.meta.env.DEV) Object.assign(window, { __nt: { game, screen, broadcast, player, recordPlay, savePlay } });
 
 // ---- ページを離れる前の確認（Web 版で追加） ----
 // 戻る・閉じる・再読み込みで、番組への接続や、今回の通しの成績・配信用ウィンドウが消えてしまうのを防ぐ。
 // 文言はブラウザが決める（ページからは変えられない）
 window.addEventListener("beforeunload", (e) => {
+  if (resetting) return;
   if (game.connected || game.playing || screen.countingDown || broadcast.isOpen || game.hasRecords) e.preventDefault();
 });
+
+startAnalytics();

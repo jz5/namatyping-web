@@ -11,6 +11,7 @@ import { applyIcons } from "./icons";
 import { DEMO_PROGRAM, groupByBroadcast, indexedDbPlays, parsePlaysFile, playsFile, sheetText, toTsv, totals, type Broadcast, type PlayLog } from "./plays";
 import { indexedDbRecords, type SongRecord } from "./records";
 import { stars } from "./core/songInfo";
+import { startAnalytics } from "./analytics";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -424,3 +425,5 @@ void (async () => {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") void reload();
 });
+
+startAnalytics();

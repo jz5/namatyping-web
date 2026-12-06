@@ -18,6 +18,8 @@ export function startLogin(): void {
   location.href = "login";
 }
 
+/** ログアウトする。サーバーが Cookie を消せなかったら（通信できないときも）エラー */
 export async function logout(): Promise<void> {
-  await fetch("logout", { method: "POST" });
+  const res = await fetch("logout", { method: "POST" });
+  if (!res.ok) throw new Error(`ログアウトできませんでした（${res.status}）`);
 }
