@@ -879,6 +879,28 @@ tr.rating-good td:nth-child(2) {
 tr.rating-skip td:nth-child(2) {
   color: var(--muted);
 }
+.lyrics-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.lyrics-summary {
+  color: var(--muted);
+}
+.lyrics-summary.has-missing {
+  color: #b54708;
+  font-weight: 600;
+}
+.lyrics-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
 #lyrics-text {
   max-height: 60vh;
   overflow: auto;
@@ -886,6 +908,18 @@ tr.rating-skip td:nth-child(2) {
   padding: 8px;
   border: 1px solid var(--line);
   min-width: 20em;
+}
+#lyrics-text .lyrics-line {
+  display: block;
+}
+#lyrics-text .lyrics-unreplaced {
+  background: rgb(255 196 0 / 0.14);
+}
+#lyrics-text mark {
+  background: #ffd460;
+  color: #2b1d00;
+  border-radius: 2px;
+  padding: 0 1px;
 }
 .size-custom {
   display: inline-flex;
