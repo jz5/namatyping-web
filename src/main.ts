@@ -872,7 +872,7 @@ const resultBody = $("result-body");
 function renderResults(): void {
   const count = game.songResults.length;
   const parts = [game.lyricTitle || "（曲名なし）", `${count} 人`];
-  if (game.difficulty) parts.push(`難易度 ${stars(game.difficulty.level)}`);
+  if (game.difficulty) parts.push(`難易度 ${stars(game.difficulty.level)}（1 秒に ${game.difficulty.speed} 文字）`);
   if (game.songBest) parts.push(`この曲の最高点 ${game.songBest.score}点（${game.songBest.name}）`);
   resultsCaption.textContent = count === 0 ? "まだ採点結果はありません" : parts.join("・");
   rankBody.replaceChildren(

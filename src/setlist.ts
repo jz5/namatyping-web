@@ -15,7 +15,7 @@ export interface SetlistItem {
   source: FileSource;
   /** 読み込むファイル（XML または LRC） */
   file: string;
-  /** 難易度（1〜5。わからなければ undefined） */
+  /** 難易度（1〜10。ふだんは 1〜5。わからなければ undefined） */
   level?: number;
 }
 
@@ -180,7 +180,7 @@ export class SetlistPanel {
           const lv = document.createElement("span");
           lv.className = "setlist-level";
           lv.textContent = `★${item.level}`;
-          lv.title = `難易度 ${item.level}（5 段階）`;
+          lv.title = `難易度 ${item.level}`;
           load.append(lv);
         }
         load.title = `${item.title || item.file}\nこの曲を読み込みます`;

@@ -5,8 +5,15 @@
  *   ファイル名やフォルダが違っても、歌詞が同じなら同じ曲として記録をまとめる。
  *   タイムタグや置換ファイル（読み）を直しても、同じ曲のまま。
  *
- * 難易度：参加者が打たなければならない速さ（読みの文字数 ÷ 秒）から、5 段階で決める。
- *   曲全体の平均と、いちばん忙しい 15 秒の速さを半分ずつ合わせる。数字は目安。
+ * 難易度：参加者に要る打つ速さ（読みの文字数 ÷ 秒）から、10 段階で決める。数字は目安。
+ *   出た行は、画面から消えるまで打てる（採点は、前の行にさかのぼっても受け付ける）。
+ *   そのため、速いところで遅れても、間奏のあいだに追いつける。これを考えに入れ、
+ *   「一定の速さで順に打って、どの行も画面から消える前に打ち終えられる、いちばん遅い速さ」を要る速さとする。
+ *   行は、新しい行が 3 行（画面に出る行の数の既定）出ると消えるとする。最後の 3 行は、最後の行が出てから
+ *   END_SECONDS 秒のうちに打ち終えるとする（曲を終えるまでは打てるが、そこは配信者次第なので決め打ち）。
+ *   行が出る時刻はゲームと同じく、ファイルの順に、それまでの行のタイムタグのいちばん遅い時刻とする
+ *   （タイムタグが前後していても、行は順に出る）。同じ時刻に何行も出るなどで、画面にいる時間が
+ *   MIN_VISIBLE_SECONDS 秒に満たない行は、打てないので数えない（曲の頭のクレジットの行など）。
  */
 import type { Lyrics } from "./lyrics";
 
@@ -24,62 +31,84 @@ export async function songKey(lyrics: Pick<Lyrics, "lines">): Promise<string> {
 }
 
 export interface Difficulty {
-  /** 1〜5 */
+  /** 1〜LEVEL_MAX */
   level: number;
+  /** かんたん〜とてもむずかしい（6 以上も「とてもむずかしい」） */
   label: string;
   /** 打つ文字（読み）の数 */
   kana: number;
-  /** 平均の速さ（文字/秒） */
-  average: number;
-  /** いちばん忙しい 15 秒の速さ（文字/秒） */
-  peak: number;
+  /** 要る速さ（文字/秒。小数 1 桁） */
+  speed: number;
 }
 
+/**
+ * 難易度のいちばん上。ふだんは 5 段階（★5 つの枠）で見せ、とても速い曲だけが枠を超えて ★6〜10 になる。
+ * 1〜5 の意味は、5 段階だったころ（2026 年 12 月まで）とほぼ同じ
+ */
+export const LEVEL_MAX = 10;
+/** ★の枠の数 */
+export const STAR_FRAME = 5;
 export const DIFFICULTY_LABELS = ["", "かんたん", "やさしい", "ふつう", "むずかしい", "とてもむずかしい"] as const;
-/** 速さ（文字/秒）の区切り。これ以下ならその段階 */
-const THRESHOLDS = [1.5, 2.2, 3.0, 4.0];
-const WINDOW_SECONDS = 15;
+/** 要る速さ（文字/秒）の区切り。これ以下ならその段階。超えれば LEVEL_MAX */
+const THRESHOLDS = [1.2, 1.8, 2.4, 3.2, 4.0, 5.0, 6.0, 7.0, 8.5];
+/** 画面に出る歌詞の行の数（設定の既定）。新しい行がこれだけ出ると、古い行は消える */
+const VISIBLE_LINES = 3;
+/** 最後の行が出てから、打ち終えるまでの時間（秒） */
+const END_SECONDS = 8;
+/** 画面にこれより短くしか出ない行は、打てないとみなして数えない（秒） */
+const MIN_VISIBLE_SECONDS = 1;
 
 export function difficulty(lyrics: Pick<Lyrics, "lines">): Difficulty | null {
-  const lines = lyrics.lines
-    .map((l) => ({ time: l.timePosition, kana: l.yomi.reduce((n, y) => n + y.length, 0) }))
-    .filter((l) => l.kana > 0)
-    .sort((a, b) => a.time - b.time);
-  if (lines.length === 0) return null;
-  const kana = lines.reduce((n, l) => n + l.kana, 0);
-  // 最後の行は、次の行がないので、1 秒に 3 文字（少なくとも 3 秒）で歌い終わるとする
-  const last = lines[lines.length - 1];
-  const end = last.time + Math.max(3, last.kana / 3);
-  const span = Math.max(1, end - lines[0].time);
-  const average = kana / span;
+  // 行が出る時刻（ファイルの順に、それまでのいちばん遅い時刻）。
+  // 空の行も、出ると前の行を押し出すので、消える時刻は空の行を含めて数える
+  let shown = -Infinity;
+  const all = lyrics.lines.map((l) => {
+    shown = Math.max(shown, l.timePosition);
+    return { time: shown, kana: l.yomi.reduce((n, y) => n + y.length, 0) };
+  });
+  const end = shown + END_SECONDS;
+  const withKana = all
+    .map((l, i) => ({ ...l, deadline: i + VISIBLE_LINES < all.length ? all[i + VISIBLE_LINES].time : end }))
+    .filter((l) => l.kana > 0);
+  const typed = withKana.filter((l) => l.deadline - l.time >= MIN_VISIBLE_SECONDS);
+  if (typed.length === 0) return null;
+  const kana = withKana.reduce((n, l) => n + l.kana, 0);
 
-  // 15 秒の窓をずらしながら、行の始まりが窓に入る文字数のいちばん多いところ
-  let peakKana = 0;
-  let j = 0;
-  let inWindow = 0;
-  for (let i = 0; i < lines.length; i++) {
-    while (j < lines.length && lines[j].time < lines[i].time + WINDOW_SECONDS) inWindow += lines[j++].kana;
-    peakKana = Math.max(peakKana, inWindow);
-    inWindow -= lines[i].kana;
-  }
-  const peak = peakKana / Math.min(WINDOW_SECONDS, span);
-
-  const speed = (average + peak) / 2;
-  let level = 5;
-  for (let i = 0; i < THRESHOLDS.length; i++) {
-    if (speed <= THRESHOLDS[i]) {
-      level = i + 1;
-      break;
+  // 速さ v で、行が出たら（前の行を打ち終えていれば）すぐ打ち始め、順に打つ。どの行も消える前に打ち終えられるか
+  const inTime = (v: number) => {
+    let done = -Infinity;
+    for (const l of typed) {
+      done = Math.max(done, l.time) + l.kana / v;
+      if (done > l.deadline + 1e-9) return false;
     }
+    return true;
+  };
+  // 間に合う速さのいちばん遅いところを二分探索で探す（速いほど間に合うので、境目は 1 つ）
+  let lo = 0;
+  let hi = 100;
+  for (let n = 0; n < 40; n++) {
+    const mid = (lo + hi) / 2;
+    if (inTime(mid)) hi = mid;
+    else lo = mid;
   }
-  return { level, label: DIFFICULTY_LABELS[level], kana, average: round1(average), peak: round1(peak) };
+  const speed = round1(hi);
+  const index = THRESHOLDS.findIndex((x) => speed <= x);
+  const level = index === -1 ? LEVEL_MAX : index + 1;
+  return { level, label: DIFFICULTY_LABELS[Math.min(level, STAR_FRAME)], kana, speed };
 }
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-/** ★の並び（★★★☆☆） */
+/** ★の並びを、5 つの枠の中と、枠を超えたぶんに分ける（7 なら「★★★★★」と「★★」） */
+export function starParts(level: number): { frame: string; over: string } {
+  const inFrame = Math.min(level, STAR_FRAME);
+  return { frame: "★".repeat(inFrame) + "☆".repeat(STAR_FRAME - inFrame), over: "★".repeat(Math.max(0, level - STAR_FRAME)) };
+}
+
+/** ★の並び。5 までは枠つき（★★★☆☆）、6 からは枠を超えて並べる（★★★★★★★） */
 export function stars(level: number): string {
-  return "★".repeat(level) + "☆".repeat(5 - level);
+  const { frame, over } = starParts(level);
+  return frame + over;
 }

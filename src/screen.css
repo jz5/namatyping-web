@@ -520,6 +520,10 @@
   color: #ffc83d;
   letter-spacing: 1px;
 }
+/* 難易度が ★5 の枠を超えたぶん（Web 版で追加） */
+.nt-stars-over {
+  color: #ff5a5f;
+}
 .nt-song-new {
   opacity: 0.85;
 }

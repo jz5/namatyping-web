@@ -38,7 +38,7 @@ export interface PlayLog {
   programTitle: string;
   songKey: string | null;
   title: string;
-  /** 難易度（1〜5） */
+  /** 難易度（1〜10。ふだんは 1〜5 で、とても速い曲だけ 6 以上） */
   level: number | null;
   results: PlayEntry[];
 }

@@ -11,7 +11,7 @@ import { ChatSource, type Game, type RecentLyric, type User } from "./core/game"
 import { wipeChars, type WipeChar } from "./core/lyrics";
 import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, normalizeColor } from "./core/settings";
 import { formatTime } from "./core/text";
-import { stars } from "./core/songInfo";
+import { starParts } from "./core/songInfo";
 import { icon, type IconName } from "./icons";
 import { qrSvg } from "./qr";
 import { Confetti } from "./confetti";
@@ -426,7 +426,15 @@ export class Screen {
     if (d) {
       const st = doc.createElement("span");
       st.className = `nt-stars nt-level-${d.level}`;
-      st.textContent = stars(d.level);
+      const { frame, over } = starParts(d.level);
+      st.textContent = frame;
+      if (over) {
+        // 枠を超えたぶんは、色を変えて出す
+        const o = doc.createElement("span");
+        o.className = "nt-stars-over";
+        o.textContent = over;
+        st.append(o);
+      }
       rows.push(line("nt-song-row", "難易度 ", st, ` ${d.label}`));
     }
     if (g.songBest) {

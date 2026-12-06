@@ -2,7 +2,7 @@
  * 曲の見分け（ハッシュ）・難易度・曲ごとの記録
  */
 import { describe, expect, it } from "vitest";
-import { difficulty, songKey, stars } from "../src/core/songInfo";
+import { difficulty, songKey, starParts, stars } from "../src/core/songInfo";
 import { applyPlay, mergeRecords, parseRecordsFile, exportRecords } from "../src/records";
 
 const line = (time: number, words: string[], yomi = words) => ({ timePosition: time, words, yomi, text: words.join(""), textWithTimeTag: "" });
@@ -22,21 +22,57 @@ describe("同じ曲か", () => {
 });
 
 describe("難易度", () => {
-  it("ゆっくりの曲はかんたん、速い曲はむずかしい", () => {
-    // 10 秒ごとに 5 文字（0.5 文字/秒）
-    const slow = difficulty({ lines: Array.from({ length: 10 }, (_, i) => line(i * 10, ["あいうえお"])) })!;
-    expect(slow.level).toBe(1);
-    expect(slow.label).toBe("かんたん");
-    // 2 秒ごとに 12 文字（6 文字/秒）
-    const fast = difficulty({ lines: Array.from({ length: 30 }, (_, i) => line(i * 2, ["あいうえおかきくけこさし"])) })!;
-    expect(fast.level).toBe(5);
-    expect(fast.peak).toBeGreaterThan(5);
+  const kana = (n: number) => "あ".repeat(n);
+  it("ゆっくりの曲はかんたん", () => {
+    // 10 秒ごとに 5 文字。3 行先が出るまでの 30 秒で 5 文字なので、要る速さは 1 秒に 0.2 文字
+    const slow = difficulty({ lines: Array.from({ length: 10 }, (_, i) => line(i * 10, [kana(5)])) })!;
+    expect(slow).toMatchObject({ level: 1, label: "かんたん", kana: 50 });
+    expect(slow.speed).toBeLessThan(1.2);
+  });
+  it("速い曲は ★5 の枠を超える", () => {
+    // 2 秒ごとに 12 文字（1 秒に 6 文字）が続く。行は 6 秒は画面に残るので、少し遅れながらでも打てる
+    const fast = difficulty({ lines: Array.from({ length: 30 }, (_, i) => line(i * 2, [kana(12)])) })!;
+    expect(fast.speed).toBeGreaterThan(5);
+    expect(fast.speed).toBeLessThanOrEqual(6);
+    expect(fast.level).toBe(7);
+    expect(fast.label).toBe("とてもむずかしい");
+  });
+  it("速いところのあとに間奏があれば、そのあいだに追いつけるので、ずっと速い曲よりやさしい", () => {
+    const burst = Array.from({ length: 6 }, (_, i) => line(i * 2, [kana(12)]));
+    // 間奏のあいだ、最後の 3 行は画面に残る（次の行が 30 秒後）
+    const withBreak = difficulty({ lines: [...burst, line(40, [kana(5)]), line(70, [kana(5)]), line(100, [kana(5)])] })!;
+    const continuous = difficulty({ lines: Array.from({ length: 9 }, (_, i) => line(i * 2, [kana(12)])) })!;
+    expect(withBreak.speed).toBeLessThan(continuous.speed);
+    expect(withBreak.level).toBeLessThan(continuous.level);
+  });
+  it("空の行も、出ると前の行を画面から押し出す", () => {
+    const lines = [line(0, [kana(20)]), line(1, []), line(2, []), line(3, []), line(60, [kana(1)])];
+    // 20 文字を 3 秒で打たなければならない
+    expect(difficulty({ lines })!.speed).toBeCloseTo(6.7, 1);
+  });
+  it("同じ時刻に何行も出て、すぐ画面から消える行は数えない（曲の頭のクレジットの行など）", () => {
+    const credits = [line(0, ["さくし"]), line(0, ["さっきょく"]), line(0, ["うた"]), line(0, ["へんきょく"])];
+    const song = Array.from({ length: 20 }, (_, i) => line(10 + i * 5, [kana(5)]));
+    const withCredits = difficulty({ lines: [...credits, ...song] })!;
+    expect(withCredits.level).toBe(difficulty({ lines: song })!.level);
+    expect(withCredits.speed).toBeLessThan(2);
+  });
+  it("タイムタグが前の行より早くても、行はファイルの順に出るとして数える", () => {
+    // 3 行目（15 秒）は 2 行目（20 秒）のあとに出る。どの行も数秒は画面にいる
+    const lines = [line(10, [kana(3)]), line(20, [kana(3)]), line(15, [kana(3)]), line(30, [kana(3)]), line(40, [kana(3)])];
+    const d = difficulty({ lines })!;
+    expect(d.level).toBe(1);
+    expect(d.kana).toBe(15);
   });
   it("歌詞がなければ null", () => {
     expect(difficulty({ lines: [] })).toBeNull();
   });
-  it("★の並び", () => {
+  it("★の並び：5 までは枠つき、6 からは枠を超えて並べる", () => {
     expect(stars(3)).toBe("★★★☆☆");
+    expect(stars(5)).toBe("★★★★★");
+    expect(stars(7)).toBe("★★★★★★★");
+    expect(starParts(7)).toEqual({ frame: "★★★★★", over: "★★" });
+    expect(starParts(2)).toEqual({ frame: "★★☆☆☆", over: "" });
   });
 });
 
