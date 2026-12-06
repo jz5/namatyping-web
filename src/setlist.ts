@@ -70,6 +70,12 @@ export interface SetlistActions {
   clearRecords(): void;
   /** 流している曲を、ランキングを出さずに終えて（採点はする）、次の曲を読み込む */
   finishAndNext(next: SetlistItem | null): void;
+  /** フォルダを選んで曲をまとめて追加する */
+  addFolder?(): void;
+  /** 保存してある前回のセットリストを復元する */
+  restore?(): void;
+  /** リストの並び・項目が変わったとき（保存用） */
+  onListChange?(items: readonly SetlistItem[]): void;
 }
 
 /** セットリストの欄 */
@@ -77,8 +83,13 @@ export class SetlistPanel {
   readonly list = new Setlist();
   /** 使い方を手で開け閉めしたか（したら、自動では開かない） */
   private stepsTouched = false;
+  /** 復元できる前回のセットリストの曲数 */
+  private savedCount = 0;
   private readonly ol = document.createElement("ol");
   private readonly addButton: HTMLButtonElement;
+  private readonly addFolderButton: HTMLButtonElement | null = null;
+  private readonly restoreButton: HTMLButtonElement | null = null;
+  private readonly restoreRow: HTMLElement | null = null;
   private readonly nextButton: HTMLButtonElement;
   private readonly skipButton: HTMLButtonElement;
   private readonly skipRow: HTMLElement;
@@ -101,8 +112,19 @@ export class SetlistPanel {
       if (!s) return;
       const item = this.list.add(s.title, s.source, s.file, s.level);
       this.list.current = item;
+      this.notifyChange();
       this.render();
     });
+    if (this.actions.addFolder) {
+      this.addFolderButton = button("folder", "フォルダからまとめて追加", () => this.actions.addFolder!());
+      this.addFolderButton.title = "フォルダからまとめて追加：曲が入った親フォルダを選び、中の曲をまとめてセットリストに追加します";
+    }
+    if (this.actions.restore) {
+      this.restoreButton = button("files", "前回のセットリストを復元", () => this.actions.restore!());
+      this.restoreButton.title = "前回のセットリストを復元：前回のセットリストをブラウザから復元します（ファイル読み取りの許可が必要です）";
+      this.restoreRow = row(this.restoreButton);
+      this.restoreRow.hidden = true;
+    }
     this.nextButton = button("play", "次の曲を読み込む", () => {
       const next = this.list.next;
       if (next) this.actions.load(next);
@@ -115,7 +137,7 @@ export class SetlistPanel {
     this.skipRow = row(this.skipButton);
     const empty = document.createElement("p");
     empty.className = "setlist-empty";
-    empty.textContent = "まだ曲がありません。ページを読み込み直すと消えます。";
+    empty.textContent = "まだ曲がありません。曲を読み込んで追加するか、フォルダからまとめて追加してください。";
 
     // 手順（曲がないときは開いておく）
     const summary = document.createElement("summary");
@@ -147,12 +169,48 @@ export class SetlistPanel {
     this.resetButton = button("trash", "記録をクリア", () => this.actions.clearRecords());
     this.resetButton.title = "記録をクリア：前回順位と、通しの合計点数を消します";
 
-    root.replaceChildren(h, this.steps, this.ol, empty, row(this.addButton, this.nextButton), this.nextInfo, this.skipRow, totalHead, this.totalInfo, row(this.totalButton), row(this.resetButton));
+    const extraRows: HTMLElement[] = [];
+    if (this.addFolderButton) extraRows.push(row(this.addFolderButton));
+    if (this.restoreRow) extraRows.push(this.restoreRow);
+    root.replaceChildren(
+      h,
+      this.steps,
+      this.ol,
+      empty,
+      row(this.addButton, this.nextButton),
+      ...extraRows,
+      this.nextInfo,
+      this.skipRow,
+      totalHead,
+      this.totalInfo,
+      row(this.totalButton),
+      row(this.resetButton),
+    );
     summary.addEventListener("click", () => (this.stepsTouched = true));
     game.on("state", () => this.render());
     game.on("lyrics", () => this.render());
     game.on("ranking", () => this.render());
     this.render();
+  }
+
+  private notifyChange(): void {
+    this.actions.onListChange?.(this.list.items);
+  }
+
+  /** 復元できる前回のセットリストの曲数を知らせる */
+  setSavedCount(count: number): void {
+    this.savedCount = count;
+    this.render();
+  }
+
+  /** 曲をまとめて追加する（フォルダ一括追加・復元用）。追加した件数を返す */
+  addItems(entries: readonly { title: string; source: FileSource; file: string; level?: number }[], save = true): number {
+    const before = this.list.items.length;
+    for (const e of entries) this.list.add(e.title, e.source, e.file, e.level);
+    const added = this.list.items.length - before;
+    if (save && added > 0) this.notifyChange();
+    this.render();
+    return added;
   }
 
   /** 読み込んだ曲を知らせる（今の曲の印を付ける） */
@@ -188,14 +246,17 @@ export class SetlistPanel {
         load.addEventListener("click", () => this.actions.load(item));
         const up = iconButton("chevronUp", "上へ", i === 0, () => {
           this.list.move(item, -1);
+          this.notifyChange();
           this.render();
         });
         const down = iconButton("chevronDown", "下へ", i === this.list.items.length - 1, () => {
           this.list.move(item, 1);
+          this.notifyChange();
           this.render();
         });
         const del = iconButton("close", "セットリストから外す", false, () => {
           this.list.remove(item);
+          this.notifyChange();
           this.render();
         });
         li.append(load, up, down, del);
@@ -206,6 +267,13 @@ export class SetlistPanel {
     (this.root.querySelector(".setlist-empty") as HTMLElement).hidden = this.list.items.length > 0;
     const loaded = this.actions.loaded();
     this.addButton.disabled = !loaded || this.list.items.some((i) => i.source === loaded.source && i.file === loaded.file);
+    if (this.addFolderButton) this.addFolderButton.disabled = busy;
+    if (this.restoreRow && this.restoreButton) {
+      const showRestore = this.list.items.length === 0 && this.savedCount > 0;
+      this.restoreRow.hidden = !showRestore;
+      this.restoreButton.disabled = busy;
+      this.restoreButton.lastChild!.textContent = `前回のセットリストを復元（${this.savedCount} 曲）`;
+    }
     this.nextButton.disabled = busy || !this.list.next;
     this.skipRow.hidden = !busy;
     this.skipButton.lastChild!.textContent = this.list.next ? "終了して次の曲へ" : "ランキングなしで終了";
