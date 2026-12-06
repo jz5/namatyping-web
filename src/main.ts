@@ -22,7 +22,7 @@ import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
 import { AUDIO_EXTENSIONS, findCandidates, loadLyrics, readLyricsFiles, VIDEO_EXTENSIONS, type Lyrics } from "./core/lyrics";
 import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
 import { formatTime, linesWithoutBlank } from "./core/text";
-import { CommentReceiver, CommentSource, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
+import { CommentReceiver, CommentSource, disconnectMessage, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
 import { MediaPlayer } from "./player";
 import { Screen } from "./screen";
 import { startAnalytics } from "./analytics";
@@ -220,7 +220,7 @@ async function connect(): Promise<void> {
         }),
       onLog: (m) => console.debug("[nicolive]", m),
       onStats: () => {},
-      onConnectionChange: (connected) => {
+      onConnectionChange: (connected, reason) => {
         game.setConnected(connected);
         if (connected) {
           reconnectingText = "";
@@ -231,8 +231,9 @@ async function connect(): Promise<void> {
         } else if (receiver === r && !r.isReconnecting) {
           receiver = null;
           reconnectingText = "";
-          game.setStatus("切断しました");
+          game.setStatus(disconnectMessage(reason));
           renderButtons();
+          if (reason === "UNAUTHORIZED") void renderAuth();
         }
       },
       onReconnecting: (attempt, max) => {
@@ -252,7 +253,10 @@ async function connect(): Promise<void> {
     reconnectingText = "";
     const code = e instanceof NicoliveError ? e.code : "";
     if (code === "PROGRAM_NOT_BEGUN" || code === "PROGRAM_ENDED") game.setStatus(`「${id}」は現在配信中ではありません。`);
-    else if (code !== "") game.setStatus(code);
+    else if (code === "UNAUTHORIZED") {
+      game.setStatus("ログインの有効期限が切れました。「ニコニコにログイン」でログインし直してください");
+      void renderAuth();
+    } else if (code !== "") game.setStatus(code);
     else game.setStatus(e instanceof Error ? e.message : String(e));
   } finally {
     connecting = false;
@@ -299,6 +303,8 @@ $("logout").addEventListener("click", () => {
 });
 logoutDialog.addEventListener("close", async () => {
   if (logoutDialog.returnValue !== "logout") return;
+  // ログアウトしたら番組の接続も切る（つないだままだと、再接続のたびにログインの期限切れで失敗する）
+  disconnect(false);
   try {
     await logout();
     game.setStatus("ログアウトしました");

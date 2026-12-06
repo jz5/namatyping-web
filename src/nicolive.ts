@@ -53,8 +53,11 @@ export interface Callbacks {
   onComment(c: Comment): void;
   onLog(message: string): void;
   onStats(s: Stats): void;
-  /** メッセージサーバーから受信できた／切れた */
-  onConnectionChange?(connected: boolean): void;
+  /**
+   * メッセージサーバーから受信できた／切れた。
+   * 切れて終わったときは reason に理由（END_PROGRAM・TAKEOVER・UNAUTHORIZED などのコード）が入ることがある
+   */
+  onConnectionChange?(connected: boolean, reason?: string): void;
   /** 一時的な切断から自動再接続を試みている（attempt は 1 から） */
   onReconnecting?(attempt: number, maxAttempts: number): void;
 }
@@ -66,12 +69,34 @@ export interface ReconnectOptions {
   maxAttempts?: number;
   /** 最初の待ち時間（ミリ秒。既定 2000、指数バックオフで最大 30 秒） */
   baseDelayMs?: number;
+  /** 再接続で messageServer を待つ上限（ミリ秒。既定 15000） */
+  openTimeoutMs?: number;
 }
 
-/** 番組が終わった・権限がないなど、再接続しても回復しないエラーコード */
-const TERMINAL_ERROR_CODES = new Set(["PROGRAM_ENDED", "PROGRAM_NOT_BEGUN", "NO_PERMISSION"]);
-/** WebSocket の disconnect.reason のうち、再接続しないもの */
-const TERMINAL_DISCONNECT_REASONS = new Set(["END_PROGRAM", "MIGRATED", "SERVICE_TEMPORARILY_UNAVAILABLE"]);
+/** 番組が終わった・権限がない・ログインが切れたなど、再接続しても回復しないエラーコード */
+const TERMINAL_ERROR_CODES = new Set(["PROGRAM_ENDED", "PROGRAM_NOT_BEGUN", "NO_PERMISSION", "UNAUTHORIZED"]);
+/**
+ * WebSocket の disconnect.reason のうち、再接続しないもの。
+ * TAKEOVER（同じアカウントが別の所で視聴を始めた）で再接続すると、互いに追い出し合うので止める
+ */
+const TERMINAL_DISCONNECT_REASONS = new Set(["END_PROGRAM", "TAKEOVER", "NO_PERMISSION"]);
+
+/** 切断の理由（onConnectionChange の reason）を画面に出す文にする */
+export function disconnectMessage(reason?: string): string {
+  switch (reason) {
+    case "UNAUTHORIZED":
+      return "ログインの有効期限が切れたため、切断しました。「ニコニコにログイン」でログインし直してください";
+    case "END_PROGRAM":
+    case "PROGRAM_ENDED":
+      return "番組が終了したため、切断しました";
+    case "TAKEOVER":
+      return "同じアカウントで別の場所から視聴を始めたため、切断しました";
+    case "NO_PERMISSION":
+      return "番組を視聴する権限がないため、切断しました";
+    default:
+      return "切断しました";
+  }
+}
 
 /** wsendpoint・WebSocket のエラー。code はニコ生のエラーコード（PROGRAM_NOT_BEGUN など） */
 export class NicoliveError extends Error {
@@ -92,7 +117,7 @@ export async function fetchProgram(id: string): Promise<ProgramInfo> {
 /** OAuth API（Worker の api/wsendpoint 経由）で番組の WebSocket URL を取る。トークンの更新は Worker がする */
 export async function fetchWebSocketUrl(programId: string): Promise<string> {
   const res = await fetch(`api/wsendpoint?programId=${encodeURIComponent(programId)}`);
-  if (res.status === 401) throw new Error("ログインの有効期限が切れました。ログインし直してください");
+  if (res.status === 401) throw new NicoliveError("ログインの有効期限が切れました。ログインし直してください", "UNAUTHORIZED");
   const body = await res.json().catch(() => null);
   if (res.ok && body?.data?.url) return body.data.url;
   const code: string = body?.meta?.errorCode ?? "";
@@ -107,10 +132,13 @@ export class CommentReceiver {
   private seenSegments = new Set<string>();
   private seenMessages = new Set<string>();
   private keepSeatTimer: number | undefined;
+  /** keepSeatTimer で keepSeat を送っている WebSocket */
+  private keepSeatWs: WebSocket | null = null;
   private connected = false;
   private reconnectOpts: ReconnectOptions | null = null;
   private reconnecting = false;
-  private programEnded = false;
+  /** 再接続しない理由（番組終了・TAKEOVER など）。空なら再接続してよい */
+  private endReason = "";
   /** 放送者のユーザー ID。一致するコメントを放送者のコメントとして扱う */
   broadcasterId = "";
   readonly stats: Stats = { viewRequests: 0, segments: 0, retries: 0, comments: 0, duplicates: 0 };
@@ -120,7 +148,7 @@ export class CommentReceiver {
   async start(webSocketUrl: string, reconnect?: ReconnectOptions): Promise<void> {
     if (!webSocketUrl) throw new Error("webSocketUrl が空です（番組が放送中でない可能性があります）");
     this.reconnectOpts = reconnect ?? null;
-    this.programEnded = false;
+    this.endReason = "";
     const viewUri = await this.openWebSocket(webSocketUrl, false);
     this.cb.onLog(`viewUri: ${viewUri.slice(0, 60)}…`);
     void this.pollView(viewUri, this.viewAbort.signal);
@@ -131,14 +159,25 @@ export class CommentReceiver {
   }
 
   stop(): void {
+    this.shutdown(false);
+  }
+
+  /**
+   * 受信を止めて片付ける。
+   * notify が true なら、既に未接続でも切断を知らせる（自分から止めたのではなく、切れて終わったとき）
+   */
+  private shutdown(notify: boolean, reason?: string): void {
     this.reconnecting = false;
     this.abort.abort();
     this.viewAbort.abort();
     clearInterval(this.keepSeatTimer);
+    this.keepSeatWs = null;
     const ws = this.ws;
     this.ws = null;
     ws?.close();
-    this.setConnected(false);
+    if (!notify && !this.connected) return;
+    this.connected = false;
+    this.cb.onConnectionChange?.(false, reason || undefined);
   }
 
   private setConnected(v: boolean): void {
@@ -147,22 +186,37 @@ export class CommentReceiver {
     this.cb.onConnectionChange?.(v);
   }
 
-  /** 番組の WebSocket に接続し、messageServer の viewUri を返す。接続は座席維持のため開いたままにする。 */
-  private openWebSocket(url: string, isReconnect: boolean): Promise<string> {
+  /**
+   * 番組の WebSocket に接続し、messageServer の viewUri を返す。接続は座席維持のため開いたままにする。
+   * timeoutMs を渡すと、その間に messageServer が来なければ失敗にする。
+   */
+  private openWebSocket(url: string, isReconnect: boolean, timeoutMs = 0): Promise<string> {
     return new Promise((resolve, reject) => {
       let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const done = (uri: string) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         resolve(uri);
       };
+      // messageServer の前に失敗したら、この WebSocket は使わないので閉じる（ping/pong・keepSeat を続けさせない）
       const fail = (err: Error) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
+        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+        ws.close();
+        if (this.keepSeatWs === ws) {
+          clearInterval(this.keepSeatTimer);
+          this.keepSeatWs = null;
+        }
+        if (this.ws === ws) this.ws = null;
         reject(err);
       };
       const ws = new WebSocket(url);
       this.ws = ws;
+      if (timeoutMs > 0) timer = setTimeout(() => fail(new Error("WebSocket 接続がタイムアウトしました")), timeoutMs);
       ws.onopen = () => {
         this.cb.onLog(isReconnect ? "WebSocket 再接続" : "WebSocket 接続");
         ws.send(JSON.stringify({ type: "startWatching", data: { reconnect: isReconnect } }));
@@ -180,6 +234,7 @@ export class CommentReceiver {
             break;
           case "seat":
             clearInterval(this.keepSeatTimer);
+            this.keepSeatWs = ws;
             this.keepSeatTimer = window.setInterval(() => {
               if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "keepSeat" }));
             }, (Number(msg.data?.keepIntervalSec) || 30) * 1000);
@@ -194,24 +249,27 @@ export class CommentReceiver {
           case "disconnect": {
             const reason = String(msg.data?.reason ?? "");
             this.cb.onLog(`WebSocket disconnect: ${reason}`);
-            if (TERMINAL_DISCONNECT_REASONS.has(reason)) this.programEnded = true;
+            if (TERMINAL_DISCONNECT_REASONS.has(reason)) this.endReason = reason;
             break;
           }
         }
       };
       ws.onclose = (e) => {
         this.cb.onLog(`WebSocket 切断 (${e.code})`);
+        // messageServer を受け取る前に切断された場合は呼び出し元を待たせ続けない
         if (!settled) {
           fail(new Error(`WebSocket 切断 (${e.code})`));
           return;
         }
+        // 自分で閉じた（stop した・置き換えた）のなら何もしない
         if (this.ws !== ws) return;
         this.ws = null;
         clearInterval(this.keepSeatTimer);
-        if (this.reconnectOpts && !this.programEnded && !this.abort.signal.aborted) {
+        this.keepSeatWs = null;
+        if (this.reconnectOpts && !this.endReason && !this.abort.signal.aborted) {
           void this.reconnectLoop();
         } else {
-          this.stop();
+          this.shutdown(true, this.endReason);
         }
       };
       ws.onerror = () => fail(new Error("WebSocket 接続失敗"));
@@ -222,23 +280,28 @@ export class CommentReceiver {
   private async reconnectLoop(): Promise<void> {
     if (this.reconnecting || !this.reconnectOpts) return;
     this.reconnecting = true;
-    const { getUrl, maxAttempts = 5, baseDelayMs = 2000 } = this.reconnectOpts;
+    const { getUrl, maxAttempts = 5, baseDelayMs = 2000, openTimeoutMs = 15_000 } = this.reconnectOpts;
     // 古いストリームだけ止め、既読 ID（seenMessages / seenSegments）は引き継いで二重採点を防ぐ
     this.viewAbort.abort();
     this.setConnected(false);
 
     try {
+      // stop() で止められたときは、片付けも通知も済んでいるので、そのまま抜ける。
+      // 番組終了などで止めるときは break して、下の片付けと切断の通知を通す
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        if (this.abort.signal.aborted || this.programEnded) return;
+        if (this.abort.signal.aborted) return;
+        if (this.endReason) break;
         this.cb.onReconnecting?.(attempt, maxAttempts);
         const delay = Math.min(30_000, baseDelayMs * 2 ** (attempt - 1));
         this.cb.onLog(`再接続を待機しています (${attempt}/${maxAttempts}, ${delay}ms)`);
         await abortableSleep(delay, this.abort.signal);
-        if (this.abort.signal.aborted || this.programEnded) return;
+        if (this.abort.signal.aborted) return;
+        if (this.endReason) break;
         try {
           const url = await getUrl();
-          if (this.abort.signal.aborted || this.programEnded) return;
-          const viewUri = await this.openWebSocket(url, true);
+          if (this.abort.signal.aborted) return;
+          if (this.endReason) break;
+          const viewUri = await this.openWebSocket(url, true, openTimeoutMs);
           if (this.abort.signal.aborted) {
             this.ws?.close();
             return;
@@ -251,21 +314,13 @@ export class CommentReceiver {
           if (this.abort.signal.aborted) return;
           this.cb.onLog(`再接続失敗 (${attempt}/${maxAttempts}): ${err}`);
           if (err instanceof NicoliveError && TERMINAL_ERROR_CODES.has(err.code)) {
-            this.programEnded = true;
+            this.endReason = err.code;
             break;
           }
         }
       }
-      if (!this.abort.signal.aborted) {
-        this.reconnecting = false;
-        this.abort.abort();
-        this.viewAbort.abort();
-        clearInterval(this.keepSeatTimer);
-        this.ws = null;
-        this.connected = false;
-        // 再接続をあきらめたことを確実に通知する
-        this.cb.onConnectionChange?.(false);
-      }
+      // 再接続をあきらめたことを、理由とともに確実に通知する
+      this.shutdown(true, this.endReason);
     } finally {
       this.reconnecting = false;
     }
@@ -353,7 +408,7 @@ export class CommentReceiver {
       if (operator && operator.trim() !== "") {
         comment = { id, at, content: operator, vpos: 0, no: 0, userId: "", source: CommentSource.Broadcaster };
       } else if (state.programStatus?.state === ProgramStatus_State.Ended) {
-        this.programEnded = true;
+        this.endReason = "PROGRAM_ENDED";
         comment = { id, at, content: "/disconnect", vpos: 0, no: 0, userId: "", source: CommentSource.Operator };
       }
     }
