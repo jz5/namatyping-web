@@ -227,4 +227,14 @@ describe("フォントの選択", () => {
     document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect(picker.isOpen).toBe(false);
   });
+
+  it("親の dialog が閉じたら一覧も閉じる", () => {
+    const dialog = document.createElement("dialog");
+    dialog.append(picker.root);
+    document.body.append(dialog);
+    trigger().click();
+    expect(picker.isOpen).toBe(true);
+    dialog.dispatchEvent(new Event("close"));
+    expect(picker.isOpen).toBe(false);
+  });
 });

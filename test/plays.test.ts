@@ -28,6 +28,10 @@ describe("採点結果の控え", () => {
     expect(g.map((b) => b.programId)).toEqual(["lv2", "lv1"]);
     expect(g[1].plays.map((p) => p.id)).toEqual(["1", "2"]);
     expect(g[1].programTitle).toBe("番組 lv1");
+    // 古く始まった配信（デモなど）に最新の曲が足されたら、その配信を先頭にする
+    const p4 = play("4", "2026-12-06T14:00:00Z", "lv1", [["u1", "あ", 700]]);
+    const g2 = groupByBroadcast([p3, p2, p1, p4]);
+    expect(g2.map((b) => b.programId)).toEqual(["lv1", "lv2"]);
   });
 
   it("何曲かの合計。名前は新しい曲のもの、同点は同じ順位、参加していない曲は null", () => {

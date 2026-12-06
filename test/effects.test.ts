@@ -62,4 +62,49 @@ describe("効果音", () => {
     expect(board.customName("cheer")).toBeNull();
     expect(saved.has("cheer")).toBe(false);
   });
+
+  it("init() の途中で play() が呼ばれても、差し替えた音の読み込みを待ってから鳴らす", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const decoded = { duration: 1 } as unknown as AudioBuffer;
+    const started: AudioBuffer[] = [];
+    const fakeCtx = {
+      state: "running",
+      destination: {},
+      createGain: () => ({ gain: { value: 1 }, connect() {} }),
+      createBufferSource: () => ({
+        buffer: null as AudioBuffer | null,
+        connect() {},
+        start(this: { buffer: AudioBuffer | null }) {
+          if (this.buffer) started.push(this.buffer);
+        },
+        stop() {},
+        onended: null,
+      }),
+      decodeAudioData: async () => decoded,
+      resume: async () => {},
+    };
+    const origAC = globalThis.AudioContext;
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = function () {
+      return fakeCtx;
+    };
+    try {
+      const store: SoundStore = {
+        get: async (id) => {
+          await gate;
+          return id === "cheer" ? { name: "custom.mp3", blob: new Blob(["abc"]) } : null;
+        },
+        set: async () => {},
+        remove: async () => {},
+      };
+      const board = new SoundBoard(store);
+      const initP = board.init();
+      const playP = board.play("cheer");
+      release();
+      await Promise.all([initP, playP]);
+      expect(started).toEqual([decoded]);
+    } finally {
+      globalThis.AudioContext = origAC;
+    }
+  });
 });
