@@ -30,6 +30,7 @@ import { startAnalytics } from "./analytics";
 import { resetBrowserData } from "./reset";
 import { countUnreplacedWords, hasUnreplacedKanji, missingReplTemplate, splitKanjiSegments } from "./replCheck";
 import { AutoStopController } from "./autoStop";
+import { participantId, programSalt } from "./participantId";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -1267,6 +1268,15 @@ function resultsData() {
   };
 }
 
+/**
+ * 放送の合計ランキングで同じ名前の別の人を分けるための仮 ID を、resultsData() のランキングと同じ順で作る（src/participantId.ts）。
+ * 作るのに使う値（salt）はこのブラウザから出さない
+ */
+function participantIds(program: string): Promise<string[]> {
+  const salt = programSalt(program);
+  return Promise.all(game.songResults.map((u) => participantId(salt, u.id)));
+}
+
 async function publishResults(): Promise<void> {
   if (isDemoResult()) {
     publishDemo();
@@ -1277,16 +1287,22 @@ async function publishResults(): Promise<void> {
     publishMessage("採点結果を公開するには、ニコニコにログインしてください", true);
     return;
   }
-  const data = resultsData();
   const playId = currentPlay?.id ?? null;
+  // 曲を流した番組の ID も送る（流したあとで配信を終えて公開しても、その放送にまとまるように。途中で接続したなら今の番組）。
+  // サーバーは同じ放送の結果をまとめるのに使い、番組 ID そのものは保存しない
+  const program = (currentPlay?.program || (receiver && game.connected ? connectedProgram : "")) || undefined;
+  const data = resultsData();
+  // 放送にまとまるときは、合計ランキング用の仮 ID を付ける
+  const pids = program ? participantIds(program) : undefined;
   $<HTMLButtonElement>("publish-results").disabled = true;
   try {
+    // 作れなかったら（crypto.subtle が使えないなど）仮 ID なしで公開する。合計ランキングは名前でまとめる
+    const ids = pids ? await pids.catch(() => null) : null;
+    if (ids) data.ranking.forEach((r, i) => Object.assign(r, { pid: ids[i] }));
     const res = await fetch("/play/api/results", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // 曲を流した番組の ID も送る（流したあとで配信を終えて公開しても、その放送にまとまるように。途中で接続したなら今の番組）。
-      // サーバーは同じ放送の結果をまとめるのに使い、番組 ID そのものは保存しない
-      body: JSON.stringify({ ...data, program: (currentPlay?.program || (receiver && game.connected ? connectedProgram : "")) || undefined }),
+      body: JSON.stringify({ ...data, program }),
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; url?: string; error?: string };
     if (!res.ok || !body.id || !body.url) throw new Error(body.error ?? `公開できませんでした（${res.status}）`);

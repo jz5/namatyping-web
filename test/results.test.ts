@@ -215,6 +215,21 @@ describe("採点結果の公開", () => {
         for (const secret of ["secret-user-id", "owner", "broadcast", "results", "Great", "totalScore", "previousRank", "あのひ"]) expect(text).not.toContain(secret);
       });
 
+      it("仮 ID は合計ランキングにだけ返し、結果のページには返さない。形の違う仮 ID は保存しない", async () => {
+        const pid = "0123456789abcdef";
+        const a = await publishWith("曲", "2026-12-06T12:00:00.000Z", [
+          { ...entry("たろう", 900), pid },
+          { ...entry("はなこ", 800), pid: "not-a-pid" },
+          { ...entry("じろう", 700), pid: "0123456789ABCDEF" },
+        ]);
+        const data = (await (await broadcastRanking(req(a), a, env)).json()) as { songs: { ranking: unknown[] }[] };
+        expect(data.songs[0].ranking).toEqual([{ name: "たろう", score: 900, pid }, { name: "はなこ", score: 800 }, { name: "じろう", score: 700 }]);
+        const page = await (await get(a, env)).text();
+        expect(page).not.toContain(pid);
+        expect(page).not.toContain("pid");
+        expect([...kv.data.values()].join()).not.toContain("not-a-pid");
+      });
+
       it("「名無し」と空の名前は返さない", async () => {
         const a = await publishWith("曲", "2026-12-06T12:00:00.000Z", [entry("名無し", 1000), entry("", 900), entry("たろう", 500)]);
         const data = (await (await broadcastRanking(req(a), a, env)).json()) as { songs: { ranking: unknown[] }[] };

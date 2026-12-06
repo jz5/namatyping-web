@@ -76,6 +76,67 @@ describe("同じ放送の合計ランキング", () => {
     expect(aggregateBroadcastRanking(songs)).toEqual([{ rank: 1, name: "たろう", total: 600, songs: 1, scores: [600, null] }]);
   });
 
+  it("仮 ID があれば、同じ名前の別の人は別々に、名前を変えた人は 1 人として数える（名前は最後の曲のもの）", () => {
+    const songs: BroadcastSongResult[] = [
+      {
+        id: "a",
+        title: "1 曲目",
+        playedAt: "2026-12-06T12:00:00Z",
+        ranking: [
+          { name: "たろう", score: 900, pid: "p1" },
+          { name: "たろう", score: 800, pid: "p2" },
+          { name: "はな", score: 500, pid: "p3" },
+        ],
+      },
+      {
+        id: "b",
+        title: "2 曲目",
+        playedAt: "2026-12-06T12:10:00Z",
+        ranking: [
+          { name: "たろう", score: 100, pid: "p1" },
+          { name: "はなこ", score: 600, pid: "p3" },
+        ],
+      },
+    ];
+    expect(aggregateBroadcastRanking(songs)).toEqual([
+      { rank: 1, name: "はなこ", total: 1100, songs: 2, scores: [500, 600] },
+      { rank: 2, name: "たろう", total: 1000, songs: 2, scores: [900, 100] },
+      { rank: 3, name: "たろう", total: 800, songs: 1, scores: [800, null] },
+    ]);
+  });
+
+  it("仮 ID のない古い結果は名前で数え、その名前の仮 ID が 1 人ぶんだけならその人に寄せる", () => {
+    const songs: BroadcastSongResult[] = [
+      {
+        id: "old",
+        title: "古い曲",
+        playedAt: "2026-12-06T12:00:00Z",
+        ranking: [
+          { name: "はなこ", score: 300 },
+          { name: "たろう", score: 200 },
+          { name: "じろう", score: 100 },
+        ],
+      },
+      {
+        id: "new",
+        title: "新しい曲",
+        playedAt: "2026-12-06T12:10:00Z",
+        ranking: [
+          { name: "はなこ", score: 500, pid: "p1" },
+          { name: "たろう", score: 400, pid: "p2" },
+          { name: "たろう", score: 350, pid: "p3" },
+        ],
+      },
+    ];
+    expect(aggregateBroadcastRanking(songs)).toEqual([
+      { rank: 1, name: "はなこ", total: 800, songs: 2, scores: [300, 500] },
+      { rank: 2, name: "たろう", total: 400, songs: 1, scores: [null, 400] },
+      { rank: 3, name: "たろう", total: 350, songs: 1, scores: [null, 350] },
+      { rank: 4, name: "たろう", total: 200, songs: 1, scores: [200, null] },
+      { rank: 5, name: "じろう", total: 100, songs: 1, scores: [100, null] },
+    ]);
+  });
+
   it("何曲を集計したかと、読めなかった曲の数を出す", () => {
     expect(broadcastSummary(3, 0)).toBe("3 曲を集計");
     expect(broadcastSummary(3, 2)).toBe("5 曲中 3 曲を集計（2 曲は読み込めませんでした）");

@@ -295,7 +295,7 @@ async function fetchBroadcastRanking(id: string): Promise<BroadcastRankingRespon
 }
 
 function renderBroadcastTotal(songs: BroadcastSongResult[], rows: BroadcastTotalRow[], missing: number): void {
-  $("broadcast-total-title").textContent = `この放送の合計ランキング（名前ごと・${songs.length} 曲）`;
+  $("broadcast-total-title").textContent = `この放送の合計ランキング（${songs.length} 曲）`;
   $("broadcast-total-meta").textContent =
     rows.length === 0
       ? `${broadcastSummary(songs.length, missing)}・合計に入る参加者がいません`

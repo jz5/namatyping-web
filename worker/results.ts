@@ -30,6 +30,8 @@ export interface PublishedResults {
   title: string;
   playedAt: string;
   ranking: {
+    /** 放送の合計ランキングで同じ名前の別の人を分ける仮 ID（配信者のブラウザで作る。src/participantId.ts）。公開ページには出さない */
+    pid?: string;
     rank: number | null;
     name: string;
     score: number;
@@ -138,6 +140,12 @@ export async function publish(request: Request, env: ResultsEnv): Promise<Respon
   );
 }
 
+function withoutPid<T extends { pid?: string }>(r: T): Omit<T, "pid"> {
+  const copy = { ...r };
+  delete copy.pid;
+  return copy;
+}
+
 export async function get(id: string, env: ResultsEnv): Promise<Response> {
   const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json");
   if (!stored) return error(404, "採点結果が見つかりません（公開をやめたか、期限が過ぎました）");
@@ -149,13 +157,16 @@ export async function get(id: string, env: ResultsEnv): Promise<Response> {
     if (items.some((s) => s.id === id)) songs = items.map(({ id, title, playedAt }) => ({ id, title, playedAt }));
   }
   return Response.json(
-    { ...stored.data, createdAt: stored.createdAt, expiresAt: stored.expiresAt, broadcast: songs },
+    // 仮 ID は合計ランキング（broadcastRanking）だけで使い、結果のページには返さない
+    { ...stored.data, ranking: stored.data.ranking.map(withoutPid), createdAt: stored.createdAt, expiresAt: stored.expiresAt, broadcast: songs },
     { headers: { "Cache-Control": "public, max-age=60" } },
   );
 }
 
 /** 名前を付けていない参加者の名前（src/core/game.ts の Player.name と同じ。src/broadcastRanking.ts にも同じ値がある） */
 const ANONYMOUS_NAME = "名無し";
+/** 仮 ID の形（src/participantId.ts の PARTICIPANT_ID_PATTERN と同じ） */
+const PARTICIPANT_ID = /^[0-9a-f]{16}$/;
 /** 放送の合計ランキングの応答をキャッシュする秒数（見る人どうしで共有する） */
 const BROADCAST_RANKING_MAX_AGE = 60;
 
@@ -164,13 +175,13 @@ export interface BroadcastSongRanking {
   id: string;
   title: string;
   playedAt: string;
-  ranking: { name: string; score: number }[];
+  ranking: { name: string; score: number; pid?: string }[];
 }
 
 /**
  * 同じ放送で公開した曲（自分を含む。プレイした順）の、名前と点数だけを返す。結果のページの「この放送の合計ランキング」に使う。
  * ブラウザが曲の数だけ結果を丸ごと読まなくて済むよう、KV はここでまとめて読み、Cache API で 60 秒ほど共有する。
- * 返すのは公開ページにもともと出ている名前・点数・曲名・日時だけ（判定の履歴やユーザー ID は返さない）。
+ * 返すのは公開ページにもともと出ている名前・点数・曲名・日時と、同じ名前の別の人を分ける仮 ID だけ（判定の履歴やユーザー ID は返さない）。
  * 「名無し」と空の名前は、別の人を 1 人にまとめてしまうので返さない。
  * 読めなかった曲（取り消したのに一覧に残っていたものなど）は missing に数を入れる。
  */
@@ -216,7 +227,7 @@ export async function broadcastRanking(
       id: items[i].id,
       title: st.data.title,
       playedAt: st.data.playedAt,
-      ranking: st.data.ranking.filter((r) => isNamed(r.name)).map((r) => ({ name: r.name, score: r.score })),
+      ranking: st.data.ranking.filter((r) => isNamed(r.name)).map((r) => ({ name: r.name, score: r.score, ...(r.pid ? { pid: r.pid } : {}) })),
     });
   });
   const res = Response.json(
@@ -393,7 +404,9 @@ function sanitize(v: unknown): PublishedResults {
   const o = obj(v);
   const ranking = arr(o.ranking, MAX_USERS).map((u) => {
     const r = obj(u);
+    const pid = typeof r.pid === "string" && PARTICIPANT_ID.test(r.pid) ? r.pid : undefined;
     return {
+      ...(pid ? { pid } : {}),
       rank: intOrNull(r.rank),
       name: str(r.name, 100),
       score: int(r.score),
