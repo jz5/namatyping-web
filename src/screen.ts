@@ -57,7 +57,12 @@ export class Screen {
   private readonly live: HTMLDivElement;
   private readonly confetti: Confetti;
   private readonly countdown: HTMLDivElement;
-  private countdownTimer: number | undefined;
+  /** カウントダウンのタイマー（どのウィンドウで作ったかも覚え、別ウィンドウへ移しても確実に止められるようにする） */
+  private countdownTimer: { win: Window; id: number } | null = null;
+  private countdownState: { left: number; done: () => void } | null = null;
+  /** 通しのランキングを出したときに、読み込んだ直後の曲紹介よりランキングを優先して見せる */
+  private hideIntroForRanking = false;
+  private lastLoadedLyrics: Game["lyrics"] = null;
 
   private lyricViews = new Map<number, LyricView>();
   private topRatio = 0.5;
@@ -146,6 +151,10 @@ export class Screen {
     game.on("messages", () => this.renderMessages());
     game.on("lyrics", () => this.renderLyrics());
     game.on("ranking", () => this.renderRanking());
+    game.on("rankingStart", () => {
+      this.hideIntroForRanking = true;
+      this.renderSongCard();
+    });
     game.on("state", () => this.renderState());
     game.on("settings", () => this.renderSettings());
     game.on("live", () => this.renderLive());
@@ -161,7 +170,13 @@ export class Screen {
   mount(container: HTMLElement): void {
     this.hostWindow.cancelAnimationFrame(this.frame);
     container.append(this.root);
+    const prevWin = this.hostWindow;
     this.hostWindow = container.ownerDocument.defaultView ?? window;
+    // カウントダウン中に別のウィンドウへ移したら、タイマーも新しいウィンドウへ移し直す
+    if (this.countdownState && this.countdownTimer && this.countdownTimer.win !== this.hostWindow) {
+      prevWin.clearTimeout(this.countdownTimer.id);
+      this.countdownTimer = { win: this.hostWindow, id: this.hostWindow.setTimeout(this.stepCountdown, 1000) };
+    }
     this.frame = this.hostWindow.requestAnimationFrame(this.loop);
   }
 
@@ -213,14 +228,15 @@ export class Screen {
 
   // ---- 描画 ----
 
-  private loop = (now: number) => {
+  private loop = () => {
     this.frame = this.hostWindow.requestAnimationFrame(this.loop);
     this.game.tick();
     this.renderTime();
     this.renderWipe();
     // 上位 3 人を隠す時刻になったら描き直す（コメントが来なくても）
     if (this.game.playing && this.game.liveTopVisible !== this.liveTopShown) this.renderLive();
-    this.confetti.step(now);
+    // 別ウィンドウへ移しても時刻の基準がずれないよう、全ウィンドウ共通の Date.now() を使う
+    this.confetti.step(Date.now());
   };
 
   // ---- 演出（Web 版で追加） ----
@@ -228,7 +244,7 @@ export class Screen {
   /** 紙吹雪を降らせる */
   celebrate(): void {
     const s = this.game.settings;
-    this.confetti.burst(s.windowWidth, s.windowHeight, s.confettiAmount, this.hostWindow.performance.now());
+    this.confetti.burst(s.windowWidth, s.windowHeight, s.confettiAmount, Date.now());
   }
 
   get confettiActive(): boolean {
@@ -241,35 +257,39 @@ export class Screen {
    */
   startCountdown(seconds: number, done: () => void): void {
     this.cancelCountdown();
-    let left = seconds;
-    const show = () => {
-      if (left <= 0) {
-        this.cancelCountdown();
-        done();
-        return;
-      }
-      this.countdown.hidden = false;
-      // 数字を入れ替えるたびに、出てくる動きをやり直す
-      const n = this.root.ownerDocument.createElement("span");
-      n.className = "nt-countdown-number nt-shadow";
-      n.textContent = String(left);
-      this.countdown.replaceChildren(n);
-      left--;
-      // 表示しているウィンドウのタイマーを使う（このページが隠れていても、間引かれにくい）
-      this.countdownTimer = this.hostWindow.setTimeout(show, 1000);
-    };
-    show();
+    this.countdownState = { left: seconds, done };
+    this.stepCountdown();
   }
 
+  private stepCountdown = (): void => {
+    const state = this.countdownState;
+    if (!state) return;
+    if (state.left <= 0) {
+      this.cancelCountdown();
+      state.done();
+      return;
+    }
+    this.countdown.hidden = false;
+    // 数字を入れ替えるたびに、出てくる動きをやり直す
+    const n = this.root.ownerDocument.createElement("span");
+    n.className = "nt-countdown-number nt-shadow";
+    n.textContent = String(state.left);
+    this.countdown.replaceChildren(n);
+    state.left--;
+    // 表示しているウィンドウのタイマーを使う（このページが隠れていても、間引かれにくい）
+    this.countdownTimer = { win: this.hostWindow, id: this.hostWindow.setTimeout(this.stepCountdown, 1000) };
+  };
+
   cancelCountdown(): void {
-    this.hostWindow.clearTimeout(this.countdownTimer);
-    this.countdownTimer = undefined;
+    if (this.countdownTimer) this.countdownTimer.win.clearTimeout(this.countdownTimer.id);
+    this.countdownTimer = null;
+    this.countdownState = null;
     this.countdown.hidden = true;
     this.countdown.replaceChildren();
   }
 
   get countingDown(): boolean {
-    return this.countdownTimer !== undefined;
+    return this.countdownState !== null;
   }
 
   private renderLive(): void {
@@ -341,6 +361,7 @@ export class Screen {
       const name = k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
       this.root.style.setProperty(`--${name}`, normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k]);
     }
+    this.root.style.setProperty("--chroma-color", normalizeColor(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor);
     this.bottomRect.style.opacity = String(s.bottomGridOpacity);
     this.bottomRect.hidden = s.separateMedia;
     this.timeBox.hidden = !s.showTimeOnLyricsGrid;
@@ -400,6 +421,10 @@ export class Screen {
     }
     this.titleText.textContent = g.lyricTitle;
     this.title.classList.toggle("nt-shown", g.lastLyricShown);
+    if (g.lyrics !== this.lastLoadedLyrics) {
+      this.lastLoadedLyrics = g.lyrics;
+      this.hideIntroForRanking = false;
+    }
     this.renderSongCard();
     this.root.classList.toggle("nt-title-shown", g.lastLyricShown);
   }
@@ -408,10 +433,10 @@ export class Screen {
   private renderSongCard(): void {
     const g = this.game;
     const card = this.songCard;
-    const show = g.loaded && !g.playedSinceLoad && !g.playing && g.settings.showSongInfo;
+    const show = g.loaded && !g.playedSinceLoad && !g.playing && g.settings.showSongInfo && !this.hideIntroForRanking;
     card.hidden = !show;
     // 前の曲のランキングを出していても、次の曲を読み込んだら紹介に切り替える
-    this.root.classList.toggle("nt-ranking-mode", this.everPlayed && !g.playing && !show);
+    this.root.classList.toggle("nt-ranking-mode", (this.everPlayed || this.hideIntroForRanking) && !g.playing && !show);
     this.root.classList.toggle("nt-song-intro", show);
     if (!show) return;
     const doc = card.ownerDocument;
@@ -447,6 +472,10 @@ export class Screen {
 
   private renderRanking(): void {
     const g = this.game;
+    if (g.rankedUsers.length === 0 && !g.rankingInProgress) {
+      this.hideIntroForRanking = false;
+      this.renderSongCard();
+    }
     const items: HTMLElement[] = g.rankedUsers.map((u) => this.rankingItem(u));
     // 通しのランキングは、見出しを付けて曲のランキングと見分ける（Web 版で追加）
     if (g.rankingKind === "total" && (items.length > 0 || g.rankingInProgress)) {
@@ -542,12 +571,15 @@ export class Screen {
         this.topRatio = Math.min(0.95, Math.max(0.05, r));
         this.grid.style.gridTemplateRows = `${this.topRatio}fr 5px ${1 - this.topRatio}fr`;
       };
-      const up = () => {
+      const up = (ev: PointerEvent) => {
         splitter.removeEventListener("pointermove", move);
         splitter.removeEventListener("pointerup", up);
+        splitter.removeEventListener("pointercancel", up);
+        if (splitter.hasPointerCapture?.(ev.pointerId)) splitter.releasePointerCapture(ev.pointerId);
       };
       splitter.addEventListener("pointermove", move);
       splitter.addEventListener("pointerup", up);
+      splitter.addEventListener("pointercancel", up);
     });
   }
 }
@@ -623,7 +655,8 @@ function measure(c: string, font: string): number {
   const cached = widthCache.get(key);
   if (cached !== undefined) return cached;
   canvas ??= document.createElement("canvas");
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return 16;
   ctx.font = font;
   const w = ctx.measureText(c).width;
   widthCache.set(key, w);

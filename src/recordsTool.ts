@@ -157,7 +157,7 @@ function renderList(): void {
 // ---- 右の表 ----
 
 function renderView(): void {
-  const sel = all.filter((p) => selected.has(p.id)).sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
+  const sel = all.filter((p) => selected.has(p.id)).sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0));
   const t = $<HTMLTableElement>("view-table");
   if (sel.length === 0) {
     $("view-title").textContent = "曲を選んでください";
@@ -318,6 +318,7 @@ document.addEventListener("dragleave", (e) => {
   if (e.relatedTarget === null) document.body.classList.remove("dragging");
 });
 document.addEventListener("drop", (e) => {
+  if (!e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault();
   document.body.classList.remove("dragging");
   void importFiles([...(e.dataTransfer?.files ?? [])]);
@@ -402,6 +403,11 @@ function renderSong(): void {
   const s = songs.find((x) => x.key === currentSong);
   const t = $<HTMLTableElement>("song-table");
   if (!s) {
+    currentSong = null;
+    $("song-title").textContent = "曲を選んでください";
+    $("song-sub").textContent = "左で曲を選ぶと、参加者ごとの自己ベスト・前回の点数・回数を出します。";
+    songTable = [];
+    $<HTMLButtonElement>("copy-song-table").disabled = true;
     t.replaceChildren();
     return;
   }
@@ -525,13 +531,11 @@ void (async () => {
   }
 })();
 
-// 本体のタブで曲を流して控えが増えたら、このタブに戻ってきたときに読み直す
+// 本体のタブで曲を流して控えや記録が増えたら、このタブに戻ってきたときに読み直す
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   void reload();
-  if ($("tab-songs").getAttribute("aria-selected") === "true" || $("tab-players").getAttribute("aria-selected") === "true") {
-    void loadSongs();
-  }
+  if ($("tab-songs").getAttribute("aria-selected") === "true" || $("tab-players").getAttribute("aria-selected") === "true") void loadSongs();
 });
 
 startAnalytics();

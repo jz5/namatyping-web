@@ -62,7 +62,7 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 }
 
-function showDetail(entry: Entry, row: HTMLTableRowElement): void {
+function showDetail(entry: Entry, row: HTMLTableRowElement, scroll = true): void {
   for (const r of document.querySelectorAll("#ranking tr")) r.removeAttribute("aria-selected");
   row.setAttribute("aria-selected", "true");
   $("detail-section").hidden = false;
@@ -83,10 +83,11 @@ function showDetail(entry: Entry, row: HTMLTableRowElement): void {
   const share = $("share-x") as HTMLAnchorElement;
   share.hidden = isDemo;
   if (!isDemo) {
-    const text = `「${current?.title ?? ""}」で ${entry.rank ?? "-"} 位・${entry.score} 点でした！ #ニコ生タイピング`;
+    const title = current?.title.trim();
+    const text = `${title ? `「${title}」で ` : ""}${entry.rank ?? "-"} 位・${entry.score} 点でした！ #ニコ生タイピング`;
     share.href = `https://x.com/intent/post?${new URLSearchParams({ text, url: location.href })}`;
   }
-  $("detail-section").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (scroll) $("detail-section").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /** 名前の比べ方：全角・半角、大文字・小文字、ひらがな・カタカナを区別しない */
@@ -103,12 +104,19 @@ function filterByName(query: string): void {
   const q = normalizeName(query);
   const rows = [...document.querySelectorAll<HTMLTableRowElement>("#ranking tr")];
   let shown = 0;
+  let lastHit = -1;
   rows.forEach((tr, i) => {
     const hit = q === "" || normalizeName(current!.ranking[i].name).includes(q);
     tr.hidden = !hit;
-    if (hit) shown++;
+    if (hit) {
+      shown++;
+      lastHit = i;
+    }
   });
   $("search-count").textContent = q === "" ? "" : shown === 0 ? "見つかりません" : `${shown} 人`;
+  if (q !== "" && shown === 1 && lastHit >= 0) {
+    showDetail(current!.ranking[lastHit], rows[lastHit], false);
+  }
 }
 
 let current: Results | null = null;

@@ -28,7 +28,12 @@ function select(panel: HTMLElement): void {
 }
 
 function route(): void {
-  const id = decodeURIComponent(location.hash.slice(1));
+  let id = "";
+  try {
+    id = decodeURIComponent(location.hash.slice(1));
+  } catch {
+    id = location.hash.slice(1);
+  }
   const panel = panelOf(id) ?? panels[0];
   select(panel);
   const target = id ? document.getElementById(id) : null;
