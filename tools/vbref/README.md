@@ -2,7 +2,7 @@
 
 Windows 版（jz5/namatyping）の歌詞の読み込み・名前登録・採点・ランキングのコードを、そのまま .NET で動かすためのものです。
 `ExtensionModule.vb`・`Lyrics.vb`・`LyricLine.vb`・`ScoringResult.vb`・`User.vb` は Windows 版からの写し、
-`MainViewModel.vb` は Windows 版の該当メソッドを写して WPF への依存を外したものです。
+`MainViewModel.vb` は Windows 版の該当メソッドを写して WPF への依存を外したものです（どれも Windows 版と同じ Ms-PL）。
 
 ```bash
 cd tools/vbref

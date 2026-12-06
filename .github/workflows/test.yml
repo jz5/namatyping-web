@@ -1,14 +1,11 @@
 # 型チェック・テスト・ビルドを行う
 # （Windows 版との突き合わせ test/vbref.test.ts は、ハーネスの出力が要るのでここでは飛ばされる）
-#
-# 開発中は、GitHub の Actions の画面から手で動かしたときだけ動く（workflow_dispatch）。
-# OSS として公開したら、push と pull_request でも動くようにする。
 name: test
 
 on:
+  push:
+  pull_request:
   workflow_dispatch:
-  # push:
-  # pull_request:
 
 permissions:
   contents: read

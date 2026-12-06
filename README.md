@@ -54,6 +54,8 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 | 採点結果の公開（`/play/api/results`・`/play/r/<ID>`） | Worker。KV（`RESULTS`）に 30 日保存。ログインした人だけが公開でき、1 人 1 日 50 回まで。打った言葉は送らない（歌詞をサーバーに置かないため）。代わりに歌詞の何行目・何語目かと時間を送る |
 | ニコニコ OAuth（ログイン・トークン更新） | Worker（`/play/login`・`/oauth`） |
 
+中継（`/play/api/program`・`wsendpoint`・`mpn`）は、ほかのサイトのページから呼ばれたもの（`Sec-Fetch-Site`・`Origin` で見分ける）を断ります。ブラウザ以外からの呼び出しは、これでは防げません。
+
 ### ソースの構成
 
 | ファイル | 内容 | Windows 版の対応箇所 |
@@ -100,7 +102,7 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173/play/
+npm run dev        # http://localhost:5173/play/（ポートは Vite の既定）
 ```
 
 ローカルでもコメントの受信は試せます。ログインは、コールバックが本番の URL に戻るため、ローカルでは試せません。
@@ -126,6 +128,7 @@ npm test
 | `test/core.test.ts` | 歌詞の解析・採点・ランキング |
 | `test/vbref.test.ts` | Windows 版との突き合わせ（下を参照） |
 | `test/results.test.ts` | 採点結果の公開（Worker） |
+| `test/relay.test.ts` | 中継が、ほかのサイトのページからの呼び出しを断ること（Worker） |
 | `test/resultsPage.test.ts` | 参加者が見る採点結果のページ |
 | `test/controlPanel.test.ts` | 操作パネル |
 | `test/screen.test.ts` | 配信用の画面・アイコン・フォントの指定 |
@@ -143,7 +146,7 @@ npm test
 | `test/qr.test.ts` | QR コード |
 | `test/fontPicker.test.ts` | フォントの名前の読み取り（テスト用のフォントファイルを `test/fontData.ts` で作る）とフォントの選択 |
 
-画面まわりのテストは jsdom で動かします。GitHub Actions（`.github/workflows/test.yml`）でもテストとビルドを行えます。開発中は、Actions の画面から手で動かしたときだけ動きます（公開後に、プッシュのたびに動くようにする予定）。
+画面まわりのテストは jsdom で動かします。GitHub Actions（`.github/workflows/test.yml`）で、プッシュとプルリクエストのたびにテストとビルドを行います。
 
 `test/vbref.test.ts` は Windows 版との突き合わせです。Windows 版の採点処理（MainViewModel.vb など）をそのまま .NET で動かすハーネスに同じコメントの並びを流し、歌詞の解析結果・ログ・得点・採点結果・順位が一致するかを確かめます。ハーネスの出力のある場所を `VBREF_DIR` で指定したときだけ動きます。
 
@@ -153,3 +156,11 @@ npm test
 npx wrangler secret put NICO_CLIENT_SECRET   # 初回だけ。ニコニコ OAuth のクライアントシークレット
 npm run deploy
 ```
+
+`wrangler.jsonc` のルート（`namatyping.pronama.jp`）・OAuth のクライアント ID・KV の ID は、公開先のものです。自分の環境で動かすときは、ニコニコの OAuth クライアント（コールバック URL を自分の `/oauth` にしたもの）と KV を用意して書き換えてください。
+
+## ライセンス
+
+[Microsoft Public License（Ms-PL）](LICENSE)。Windows 版（[jz5/namatyping](https://github.com/jz5/namatyping)、Ms-PL）のソースコードをもとにしています。
+
+`proto/` は [n-air-app/nicolive-comment-protobuf](https://github.com/n-air-app/nicolive-comment-protobuf) の MIT ライセンス（`proto/LICENSE`）です。使っているライブラリと辞書（kuromoji.js・IPADIC・qrcode-generator・protobuf-es など）の著作権表示とライセンスは、ヘルプの「ライセンス」タブ（`play/help.html`）に載せています。

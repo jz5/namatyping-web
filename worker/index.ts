@@ -14,6 +14,7 @@
  *   /play/api/results・/play/r/<ID> … 採点結果の公開（results.ts）
  *
  * 番組の WebSocket はブラウザから直接つなぐ（Origin で拒否されないことを確認済み）。
+ * 中継（/play/api/program・wsendpoint・mpn）は、ほかのサイトのページから呼ばれたものを断る（fromOtherSite）。
  * コメントの受信・protobuf の解釈はブラウザ側で行い、ここでは中身に触れずに素通しする。
  */
 import { callback, clearSessionCookie, freshSession, login, logout, readSession, type Env } from "./auth";
@@ -22,6 +23,19 @@ import * as results from "./results";
 const PROGRAM_ID = /^(lv|ch|co|user\/)\d+$/;
 const MPN_HOST = "mpn.live.nicovideo.jp";
 const MPN_PATHS = ["/api/view/", "/data/segment/", "/data/backward/", "/data/snapshot/"];
+const RELAY_ROUTES = new Set(["GET /play/api/program", "GET /play/api/wsendpoint", "GET /play/api/mpn"]);
+
+/**
+ * ほかのサイトのページから呼ばれたか。ブラウザが付ける Sec-Fetch-Site と Origin で見分ける。
+ * 応答は CORS で読めないが、ほかのサイトが訪問者のブラウザに中継を使わせる（無料枠を使い切らせる）のを防ぐ。
+ * どちらのヘッダーもない呼び出し（古いブラウザ、ブラウザ以外）は通す。ブラウザ以外からの悪用はこれでは防げない
+ */
+export function fromOtherSite(request: Request, url: URL): boolean {
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site && site !== "same-origin" && site !== "none") return true;
+  const origin = request.headers.get("Origin");
+  return !!origin && origin !== url.origin;
+}
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -40,6 +54,8 @@ export default {
     if (resultsMatch && url.pathname.startsWith("/play/r/") && request.method === "GET") return results.page(request, env);
     if (resultsMatch && request.method === "GET") return results.get(resultsMatch[1], env);
     if (resultsMatch && request.method === "DELETE") return results.remove(request, resultsMatch[1], env);
+
+    if (RELAY_ROUTES.has(route) && fromOtherSite(request, url)) return text(403, "forbidden origin");
 
     switch (route) {
       case "GET /oauth":
