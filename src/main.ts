@@ -27,6 +27,7 @@ import { MediaPlayer } from "./player";
 import { Screen } from "./screen";
 import { startAnalytics } from "./analytics";
 import { resetBrowserData } from "./reset";
+import { countUnreplacedWords, hasUnreplacedKanji, missingReplTemplate, splitKanjiSegments } from "./replCheck";
 import { AutoStopController } from "./autoStop";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -508,7 +509,8 @@ screen.video.addEventListener("error", () => {
   );
 });
 screen.video.addEventListener("loadedmetadata", renderButtons);
-const autoStop = new AutoStopController(game);
+// セットリストに次の曲があるときは自動で終了しない（「終了して次の曲へ」で続けて、最後にまとめて発表できるように）
+const autoStop = new AutoStopController(game, () => setlist.list.current !== null && setlist.list.next !== null);
 screen.video.addEventListener("ended", () => autoStop.onMediaEnded());
 
 /** 読み込む候補が複数あるときに選んでもらう */
@@ -1365,6 +1367,43 @@ $("copy-results").addEventListener("click", async () => {
 
 // ---- ダイアログ：置換後歌詞表示 ----
 
+function drawReplacedLyricsView(): void {
+  const lyrics = game.lyrics;
+  if (!lyrics) return;
+  const onlyUnreplaced = $<HTMLInputElement>("lyrics-only-unreplaced").checked;
+  const missingCount = countUnreplacedWords(lyrics.lines);
+  const summary = $("lyrics-unreplaced-summary");
+  summary.textContent = missingCount > 0 ? `置換漏れ候補（漢字が残っている語）: ${missingCount} 語` : "漢字が残っている語はありません";
+  summary.classList.toggle("has-missing", missingCount > 0);
+  $<HTMLButtonElement>("copy-missing-repl").disabled = missingCount === 0;
+
+  const nodes: HTMLElement[] = [];
+  for (const line of lyrics.lines) {
+    for (const y of line.yomi) {
+      const missing = hasUnreplacedKanji(y);
+      if (onlyUnreplaced && !missing) continue;
+      const span = document.createElement("span");
+      span.className = missing ? "lyrics-line lyrics-unreplaced" : "lyrics-line";
+      if (missing) {
+        for (const seg of splitKanjiSegments(y)) {
+          if (seg.kanji) {
+            const mark = document.createElement("mark");
+            mark.textContent = seg.text;
+            span.append(mark);
+          } else {
+            span.append(seg.text);
+          }
+        }
+      } else {
+        span.textContent = y;
+      }
+      nodes.push(span);
+    }
+  }
+  $("lyrics-text").replaceChildren(...nodes);
+  $("lyrics-dialog-title").textContent = lyrics.title;
+}
+
 async function renderReplacedLyrics(reload = true): Promise<void> {
   const lyrics = game.lyrics;
   if (!lyrics) return;
@@ -1377,14 +1416,26 @@ async function renderReplacedLyrics(reload = true): Promise<void> {
       game.emit("lyrics");
     }
   }
-  $("lyrics-text").textContent = lyrics.lines.flatMap((l) => l.yomi.map((y) => `${y}\n`)).join("");
-  $("lyrics-dialog-title").textContent = lyrics.title;
+  drawReplacedLyricsView();
 }
 $("show-lyrics").addEventListener("click", async () => {
   await renderReplacedLyrics(!game.playing);
   $<HTMLDialogElement>("lyrics-dialog").showModal();
 });
 $("reload-lyrics").addEventListener("click", () => void renderReplacedLyrics(true));
+$("lyrics-only-unreplaced").addEventListener("change", () => drawReplacedLyricsView());
+$("copy-missing-repl").addEventListener("click", async () => {
+  const lyrics = game.lyrics;
+  if (!lyrics) return;
+  const template = missingReplTemplate(lyrics.lines);
+  if (!template) return;
+  try {
+    await navigator.clipboard.writeText(template);
+    game.setStatus("未登録の漢字をコピーしました（.repl.txt に貼り付けて読みを足せます）");
+  } catch {
+    game.setStatus("クリップボードへのコピーに失敗しました");
+  }
+});
 
 // ---- 置換ファイルの生成 ----
 

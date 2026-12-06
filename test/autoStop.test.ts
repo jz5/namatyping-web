@@ -7,7 +7,7 @@ import { Game, type Player } from "../src/core/game";
 import type { Lyrics } from "../src/core/lyrics";
 import { DEFAULT_SETTINGS } from "../src/core/settings";
 
-function setup(autoStopDelaySeconds: number) {
+function setup(autoStopDelaySeconds: number, hasNextInSetlist = () => false) {
   const game = new Game({ ...DEFAULT_SETTINGS, autoStopDelaySeconds });
   const player: Player = { hasAudio: true, position: 0, duration: 10, play() {}, pause() {}, seek() {} };
   const lyrics: Lyrics = {
@@ -23,7 +23,7 @@ function setup(autoStopDelaySeconds: number) {
   };
   game.player = player;
   game.load(lyrics);
-  const ctrl = new AutoStopController(game);
+  const ctrl = new AutoStopController(game, hasNextInSetlist);
   return { game, ctrl };
 }
 
@@ -64,7 +64,21 @@ describe("曲終了時の自動終了とお知らせ", () => {
     expect(ctrl.pending).toBe(true);
     game.updateSettings({ autoStopDelaySeconds: 0 });
     expect(ctrl.pending).toBe(false);
+    // 自動で出すというお知らせを、手動の案内に戻す
+    expect(game.statusMessage).not.toContain("秒後");
+    expect(game.statusMessage).toContain("「終了してランキング」");
     vi.advanceTimersByTime(6000);
+    expect(game.playing).toBe(true);
+  });
+
+  it("セットリストに次の曲があるときは自動で終了せず、「終了して次の曲へ」も案内する", () => {
+    vi.useFakeTimers();
+    const { game, ctrl } = setup(3, () => true);
+    game.play();
+    ctrl.onMediaEnded();
+    expect(ctrl.pending).toBe(false);
+    expect(game.statusMessage).toContain("「終了して次の曲へ」");
+    vi.advanceTimersByTime(5000);
     expect(game.playing).toBe(true);
   });
 
