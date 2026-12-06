@@ -84,6 +84,10 @@ describe("配信用の画面", () => {
     expect(root.style.getPropertyValue("--message-color")).toBe("#ffffff");
     game.updateSettings({ rankingColor: "red; background: url(x)" });
     expect(root.style.getPropertyValue("--ranking-color")).toBe("#ffffff");
+    game.updateSettings({ chromaColor: "#0000FF" });
+    expect(root.style.getPropertyValue("--chroma-color")).toBe("#0000ff");
+    game.updateSettings({ chromaColor: "invalid" });
+    expect(root.style.getPropertyValue("--chroma-color")).toBe("#00ff00");
   });
 
   it("再生時間は、背景の四角ではなく輪郭（影）で見せる", () => {

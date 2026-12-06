@@ -361,6 +361,7 @@ export class Screen {
       const name = k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
       this.root.style.setProperty(`--${name}`, normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k]);
     }
+    this.root.style.setProperty("--chroma-color", normalizeColor(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor);
     this.bottomRect.style.opacity = String(s.bottomGridOpacity);
     this.bottomRect.hidden = s.separateMedia;
     this.timeBox.hidden = !s.showTimeOnLyricsGrid;
