@@ -70,6 +70,8 @@ export interface SetlistActions {
   clearRecords(): void;
   /** 流している曲を、ランキングを出さずに終えて（採点はする）、次の曲を読み込む */
   finishAndNext(next: SetlistItem | null): void;
+  /** カウントダウン中など、曲の読み込みやランキング操作を止めたいとき true */
+  isBusy?(): boolean;
 }
 
 /** セットリストの欄 */
@@ -163,7 +165,7 @@ export class SetlistPanel {
 
   render(): void {
     const g = this.game;
-    const busy = g.playing;
+    const busy = g.playing || (this.actions.isBusy?.() ?? false);
     this.ol.replaceChildren(
       ...this.list.items.map((item, i) => {
         const li = document.createElement("li");
@@ -207,7 +209,7 @@ export class SetlistPanel {
     const loaded = this.actions.loaded();
     this.addButton.disabled = !loaded || this.list.items.some((i) => i.source === loaded.source && i.file === loaded.file);
     this.nextButton.disabled = busy || !this.list.next;
-    this.skipRow.hidden = !busy;
+    this.skipRow.hidden = !g.playing;
     this.skipButton.lastChild!.textContent = this.list.next ? "終了して次の曲へ" : "ランキングなしで終了";
     const next = this.list.next;
     this.nextInfo.textContent = next ? `次の曲：${next.title || next.file}` : this.list.items.length > 0 && this.list.current ? "これが最後の曲です" : "";

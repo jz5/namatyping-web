@@ -1,9 +1,11 @@
+// @vitest-environment jsdom
 /**
- * セットリストの並び（src/setlist.ts の Setlist）
+ * セットリストの並び（src/setlist.ts の Setlist / SetlistPanel）
  */
 import { describe, expect, it } from "vitest";
 import { sourceFromFiles } from "../src/core/files";
-import { Setlist } from "../src/setlist";
+import { Game } from "../src/core/game";
+import { Setlist, SetlistPanel } from "../src/setlist";
 
 describe("セットリスト", () => {
   const a = sourceFromFiles([]);
@@ -35,5 +37,27 @@ describe("セットリスト", () => {
     expect(l.next).toBeNull();
     l.markLoaded(sourceFromFiles([]), "c.lrc");
     expect(l.current).toBeNull();
+  });
+
+  it("カウントダウン中（isBusy）は曲の読み込みやランキング操作を無効にする", () => {
+    let busy = false;
+    const game = new Game();
+    const root = document.createElement("aside");
+    const panel = new SetlistPanel(game, root, {
+      load() {},
+      loaded: () => ({ title: "曲 A", source: a, file: "a.lrc" }),
+      clearRecords() {},
+      finishAndNext() {},
+      isBusy: () => busy,
+    });
+    panel.list.add("曲 A", a, "a.lrc");
+    panel.render();
+    const titleBtn = () => root.querySelector<HTMLButtonElement>(".setlist-title")!;
+    expect(titleBtn().disabled).toBe(false);
+    busy = true;
+    panel.render();
+    expect(titleBtn().disabled).toBe(true);
+    // カウントダウン中は「終了して次の曲へ」は出さない（再生中だけ出す）
+    expect(root.querySelector<HTMLElement>(".setlist-finish")!.parentElement!.hidden).toBe(true);
   });
 });
