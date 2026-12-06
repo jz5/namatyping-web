@@ -12,7 +12,7 @@ vi.mock("../worker/auth", () => ({
   },
 }));
 
-const { publish, get, remove, userKey } = await import("../worker/results");
+const { publish, get, remove, userKey, pageMeta } = await import("../worker/results");
 
 class MemoryKV {
   data = new Map<string, string>();
@@ -134,6 +134,17 @@ describe("採点結果の公開", () => {
     expect((await del("u2")).status).toBe(403);
     expect((await del("u1")).status).toBe(204);
     expect(kv.data.has("results:OldResult0")).toBe(false);
+  });
+
+  it("結果のページのカード用のタイトルに曲名を入れる（長ければ縮め、URL のクエリは外す）", () => {
+    expect(pageMeta("テスト曲", `${ORIGIN}/play/r/AbCdEfGhIj?utm=x`)).toEqual({
+      title: "「テスト曲」の採点結果 - ニコ生タイピング",
+      url: `${ORIGIN}/play/r/AbCdEfGhIj`,
+    });
+    expect(pageMeta(null, `${ORIGIN}/play/r/AbCdEfGhIj`).title).toBe("採点結果 - ニコ生タイピング");
+    expect(pageMeta("  ", `${ORIGIN}/play/r/AbCdEfGhIj`).title).toBe("採点結果 - ニコ生タイピング");
+    const long = pageMeta("あ".repeat(100), `${ORIGIN}/play/r/AbCdEfGhIj`).title;
+    expect(long).toBe(`「${"あ".repeat(59)}…」の採点結果 - ニコ生タイピング`);
   });
 
   it("1 日に公開できる回数に上限がある", async () => {

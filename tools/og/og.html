@@ -1,0 +1,86 @@
+<!doctype html>
+<!--
+  OG 画像（public/play/og.png、1200×630）の元。ブラウザで 1200×630 の大きさにして画面を撮る。
+  文字は macOS のヒラギノ角ゴシックで描く（ほかの環境では字の形が変わる）。
+-->
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      body {
+        font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+        background: radial-gradient(circle at 20% 20%, #1e3a8a 0%, #0f172a 55%, #0b1020 100%);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        gap: 56px;
+        padding: 0 80px;
+        box-sizing: border-box;
+      }
+      .icon {
+        flex: none;
+        width: 220px;
+        height: 220px;
+        filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.45));
+      }
+      .text {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 88px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        line-height: 1.1;
+        white-space: nowrap;
+      }
+      .web {
+        align-self: flex-start;
+        padding: 4px 18px 6px;
+        border-radius: 14px;
+        background: #2563eb;
+        font-size: 44px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+      p {
+        margin: 0;
+        font-size: 34px;
+        font-weight: 600;
+        color: #c7d2fe;
+        line-height: 1.5;
+      }
+      .url {
+        margin-top: 18px;
+        font-size: 26px;
+        font-weight: 500;
+        color: #8fa3c8;
+        letter-spacing: 0.02em;
+      }
+    </style>
+  </head>
+  <body>
+    <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="14" fill="#2563eb" />
+      <g fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="10" y="17" width="44" height="30" rx="5" />
+        <path d="M19 26h.01M27 26h.01M35 26h.01M43 26h.01M23 37h18" />
+      </g>
+    </svg>
+    <div class="text">
+      <h1>ニコ生タイピング</h1>
+      <div class="web">Web 版</div>
+      <p>流れる歌詞をコメントで打ち込む<br />生放送のタイピングゲーム</p>
+      <div class="url">namatyping.pronama.jp/play/</div>
+    </div>
+  </body>
+</html>

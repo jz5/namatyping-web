@@ -51,7 +51,7 @@ export default {
     const resultsMatch = /^\/play\/(?:api\/results|r)\/([^/]+)$/.exec(url.pathname);
     if (resultsMatch && !results.RESULT_ID.test(resultsMatch[1])) return text(404, "Not Found");
     if (route === "POST /play/api/results") return results.publish(request, env);
-    if (resultsMatch && url.pathname.startsWith("/play/r/") && request.method === "GET") return results.page(request, env);
+    if (resultsMatch && url.pathname.startsWith("/play/r/") && request.method === "GET") return results.page(request, env, resultsMatch[1]);
     if (resultsMatch && request.method === "GET") return results.get(resultsMatch[1], env);
     if (resultsMatch && request.method === "DELETE") return results.remove(request, resultsMatch[1], env);
 

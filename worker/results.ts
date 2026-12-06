@@ -146,9 +146,37 @@ export async function userKey(env: Env, userId: string): Promise<string> {
   return [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 結果のページ。中身は results.html がブラウザで /play/api/results/<ID> から読む */
-export function page(request: Request, env: ResultsEnv): Promise<Response> {
-  return env.ASSETS.fetch(new Request(new URL("/play/results", request.url)));
+/**
+ * 結果のページ。中身は results.html がブラウザで /play/api/results/<ID> から読む。
+ * X などのリンクのカード（JavaScript を動かさずに HTML のタグだけを読む）に曲名を出すため、
+ * id があれば、タイトルと og:title・og:url を曲名入りに書き換える。曲名はこのページでもともと公開しているもの。
+ */
+export async function page(request: Request, env: ResultsEnv, id?: string): Promise<Response> {
+  const res = await env.ASSETS.fetch(new Request(new URL("/play/results", request.url)));
+  if (!id || !res.ok) return res;
+  const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json").catch(() => null);
+  const meta = pageMeta(stored?.data.title ?? null, request.url);
+  const out = new HTMLRewriter()
+    .on("title", { element: (e) => void e.setInnerContent(meta.title) })
+    // setAttribute は " しか直さないので、& は先に直す（曲名に「&amp;」と書かれていても、そのまま出るように）
+    .on('meta[property="og:title"]', { element: (e) => void e.setAttribute("content", meta.title.replaceAll("&", "&amp;")) })
+    .on('meta[property="og:url"]', { element: (e) => void e.setAttribute("content", meta.url) })
+    .transform(res);
+  // 中身を書き換えたので、静的ファイルの ETag は付けない
+  const headers = new Headers(out.headers);
+  headers.delete("ETag");
+  return new Response(out.body, { status: out.status, headers });
+}
+
+/** 結果のページのタイトルと URL（曲名が長ければ縮める。URL のクエリは外す） */
+export function pageMeta(songTitle: string | null, requestUrl: string): { title: string; url: string } {
+  const url = new URL(requestUrl);
+  url.search = "";
+  url.hash = "";
+  const name = songTitle?.trim();
+  if (!name) return { title: "採点結果 - ニコ生タイピング", url: url.href };
+  const short = [...name].length > 60 ? `${[...name].slice(0, 59).join("")}…` : name;
+  return { title: `「${short}」の採点結果 - ニコ生タイピング`, url: url.href };
 }
 
 /** 受け取った JSON から、決めた項目だけを取り出す（余計なものは保存しない） */
