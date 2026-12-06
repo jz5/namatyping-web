@@ -40,6 +40,25 @@ describe("合計ランキング用の仮 ID", () => {
     expect(programSalt("lv3", st, 0, () => "s")).toBe("s");
   });
 
+  it("localStorage の参照自体が SecurityError を投げても、メモリ上の salt にフォールバックする", () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+    try {
+      let n = 0;
+      const random = () => `mem${++n}`;
+      expect(programSalt("lv-blocked", undefined, 0, random)).toBe("mem1");
+      expect(programSalt("lv-blocked", undefined, DAY, random)).toBe("mem1");
+    } finally {
+      if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
+
   it("仮 ID は 16 桁の 16 進数。salt が同じなら同じ値、salt やユーザー ID が違えば別の値", async () => {
     const a = await participantId("s1", "12345");
     expect(a).toMatch(PARTICIPANT_ID_PATTERN);

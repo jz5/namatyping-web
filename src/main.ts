@@ -134,6 +134,8 @@ let receiver: CommentReceiver | null = null;
 let connectedProgram = ""; // 接続中の番組 ID（表示用）
 let connectedProgramTitle = ""; // 接続中の番組のタイトル（採点結果の控えに残す）
 let connecting = false;
+/** 接続試行の連番（接続中に切断・ログアウトされたら、古い非同期処理を捨てる） */
+let connectSeq = 0;
 let reconnectingText = ""; // 自動再接続中の表示（空なら再接続中ではない）
 let loggedIn = false;
 let injectedNo = -1; // 入力したコメントの番号（負の数で減らしていく）
@@ -222,16 +224,20 @@ async function connect(): Promise<void> {
     game.setStatus("番組に接続するには、「ニコニコにログイン」でログインしてください");
     return;
   }
+  const seq = ++connectSeq;
   connecting = true;
   renderButtons();
   try {
     game.setStatus(`接続しています: ${id}`);
     const program = await fetchProgram(id);
+    if (seq !== connectSeq) return;
     const lv = program.programId || id;
     if (program.status && program.status !== "ON_AIR") throw new NicoliveError("", "PROGRAM_ENDED");
     const url = await fetchWebSocketUrl(lv);
+    if (seq !== connectSeq) return;
     const r = new CommentReceiver({
-      onComment: (c) =>
+      onComment: (c) => {
+        if (receiver !== r) return;
         game.receiveComment({
           no: c.no,
           userId: c.userId,
@@ -242,10 +248,12 @@ async function connect(): Promise<void> {
               : c.source === CommentSource.Operator
                 ? ChatSource.Operator
                 : ChatSource.General,
-        }),
+        });
+      },
       onLog: (m) => console.debug("[nicolive]", m),
       onStats: () => {},
       onConnectionChange: (connected, reason) => {
+        if (receiver !== r) return;
         game.setConnected(connected);
         if (connected) {
           reconnectingText = "";
@@ -253,7 +261,7 @@ async function connect(): Promise<void> {
           connectedProgramTitle = program.title ?? "";
           game.setStatus(`接続しました: ${lv}`);
           renderButtons();
-        } else if (receiver === r && !r.isReconnecting) {
+        } else if (!r.isReconnecting) {
           receiver = null;
           reconnectingText = "";
           game.setStatus(disconnectMessage(reason));
@@ -271,8 +279,13 @@ async function connect(): Promise<void> {
     r.broadcasterId = program.broadcasterId ?? "";
     receiver = r;
     await r.start(url, { getUrl: () => fetchWebSocketUrl(lv) });
+    if (seq !== connectSeq) {
+      r.stop();
+      return;
+    }
     game.recommendDisablingCommentFilter();
   } catch (e) {
+    if (seq !== connectSeq) return;
     receiver?.stop();
     receiver = null;
     reconnectingText = "";
@@ -284,17 +297,22 @@ async function connect(): Promise<void> {
     } else if (code !== "") game.setStatus(code);
     else game.setStatus(e instanceof Error ? e.message : String(e));
   } finally {
-    connecting = false;
-    renderButtons();
+    if (seq === connectSeq) {
+      connecting = false;
+      renderButtons();
+    }
   }
 }
 
 function disconnect(showMessage = true): void {
-  if (!receiver) return;
+  connectSeq++;
+  const hadWork = !!receiver || connecting;
+  connecting = false;
+  if (!hadWork) return;
   const r = receiver;
   receiver = null;
   reconnectingText = "";
-  r.stop();
+  r?.stop();
   game.setConnected(false);
   if (showMessage) game.setStatus("切断しました");
   renderButtons();
@@ -1213,6 +1231,8 @@ $("clear-records").addEventListener("click", () => void clearRecords());
 // ---- 採点結果の公開（Web 版で追加） ----
 
 let published: { id: string; url: string } | null = null;
+/** 採点結果の公開リクエスト送信中（ランキング表示の更新でボタンが再度押せないようにする） */
+let publishing = false;
 const PUBLISH_NOTE = $("publish-note").textContent ?? "";
 /** 公開の結果を知らせる。ダイアログの下のステータスバーは見えないので、ダイアログの中にも出す */
 function publishMessage(message: string, isError = false): void {
@@ -1237,7 +1257,7 @@ const DEMO_NOTE = "デモの採点結果は、サーバーには送らず、こ�
 
 function renderPublish(): void {
   const canPublish = !game.playing && game.songResults.length > 0;
-  $<HTMLButtonElement>("publish-results").disabled = !canPublish || !!published;
+  $<HTMLButtonElement>("publish-results").disabled = !canPublish || !!published || publishing;
   $<HTMLButtonElement>("clear-records").disabled = game.playing || !game.hasRecords;
   $("publish-url").hidden = !published;
   const link = $<HTMLAnchorElement>("publish-link");
@@ -1287,6 +1307,7 @@ function participantIds(program: string): Promise<string[]> {
 }
 
 async function publishResults(): Promise<void> {
+  if (publishing || published) return;
   if (isDemoResult()) {
     publishDemo();
     renderPublish();
@@ -1309,7 +1330,8 @@ async function publishResults(): Promise<void> {
   } catch {
     // 仮 ID なし
   }
-  $<HTMLButtonElement>("publish-results").disabled = true;
+  publishing = true;
+  renderPublish();
   try {
     const ids = await pids;
     if (ids) data.ranking.forEach((r, i) => Object.assign(r, { pid: ids[i] }));
@@ -1331,6 +1353,7 @@ async function publishResults(): Promise<void> {
     if (game.playing || (currentPlay?.id ?? null) !== playId) return;
     publishMessage(e instanceof Error ? e.message : String(e), true);
   } finally {
+    publishing = false;
     renderPublish();
   }
 }
@@ -1421,13 +1444,17 @@ game.on("rankingStart", () => {
 });
 game.on("reveal", () => {
   const u = game.lastRevealed;
-  if (firstPlaceCelebrated || !u || game.displayRank(u) !== 1) return;
+  // 下位から出すときは、同率 1 位が多くてまとめ行・人数行に 1 位が含まれても、1 位を出し終えるまで待つ
+  if (firstPlaceCelebrated || !u || game.displayRank(u) !== 1 || (game.reverseRank && game.rankingQueueLength > 0)) return;
   firstPlaceCelebrated = true;
-  if (game.settings.autoFanfare) {
-    sounds.stop("drumroll");
-    runEffect("fanfare");
-  }
+  sounds.stop("drumroll");
+  if (game.displayScore(u) <= 0) return;
+  if (game.settings.autoFanfare) runEffect("fanfare");
   if (game.settings.autoConfetti) runEffect("confetti");
+});
+game.on("rankingEnd", () => sounds.stop("drumroll"));
+game.on("state", () => {
+  if (game.playing) sounds.stop("drumroll");
 });
 
 /** 設定の「演出」タブの、効果音ごとの行（試聴・差し替え・元に戻す） */

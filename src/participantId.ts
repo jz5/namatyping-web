@@ -27,16 +27,25 @@ function randomHex(bytes = 16): string {
   return [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function defaultStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** 放送の salt。なければ作って保存する。古い放送の salt はここで捨てる */
 export function programSalt(
   program: string,
-  storage: Storage | null = globalThis.localStorage ?? null,
+  storage?: Storage | null,
   now = Date.now(),
   random: () => string = randomHex,
 ): string {
+  const store = storage === undefined ? defaultStorage() : storage;
   let map: Record<string, SaltEntry> = {};
   try {
-    const v: unknown = JSON.parse(storage?.getItem(PARTICIPANT_SALTS_KEY) ?? "{}");
+    const v: unknown = JSON.parse(store?.getItem(PARTICIPANT_SALTS_KEY) ?? "{}");
     if (v && typeof v === "object" && !Array.isArray(v)) map = v as Record<string, SaltEntry>;
   } catch {
     // 壊れていたら作り直す
@@ -48,7 +57,7 @@ export function programSalt(
   memory.set(program, salt);
   map[program] = { salt, at: now };
   try {
-    storage?.setItem(PARTICIPANT_SALTS_KEY, JSON.stringify(map));
+    store?.setItem(PARTICIPANT_SALTS_KEY, JSON.stringify(map));
   } catch {
     // 保存できなくても、ページを開いている間は同じ salt を使う
   }

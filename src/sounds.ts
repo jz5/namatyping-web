@@ -82,6 +82,8 @@ export class SoundBoard {
   private buffers = new Map<SoundId, AudioBuffer>();
   private custom = new Map<SoundId, string>();
   private playing = new Map<AudioBufferSourceNode, SoundId>();
+  /** stop()/stopAll() のたびに増やし、準備中だった play() が後から鳴り出すのを防ぐ */
+  private stopGeneration = new Map<SoundId, number>();
   private _volume = 0.6;
   private initPromise: Promise<void> | null = null;
 
@@ -139,8 +141,10 @@ export class SoundBoard {
   private warmed = false;
 
   async play(id: SoundId): Promise<void> {
+    const gen = this.stopGeneration.get(id) ?? 0;
     const ctx = this.unlock();
     const buffer = await this.buffer(id);
+    if ((this.stopGeneration.get(id) ?? 0) !== gen) return;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(this.gain!);
@@ -151,6 +155,7 @@ export class SoundBoard {
 
   /** 鳴っている音をすべて止める */
   stopAll(): void {
+    for (const id of SOUND_IDS) this.stopGeneration.set(id, (this.stopGeneration.get(id) ?? 0) + 1);
     for (const s of this.playing.keys()) {
       try {
         s.stop();
@@ -163,6 +168,7 @@ export class SoundBoard {
 
   /** 鳴っている id の音を止める */
   stop(id: SoundId): void {
+    this.stopGeneration.set(id, (this.stopGeneration.get(id) ?? 0) + 1);
     for (const [s, sid] of this.playing) {
       if (sid !== id) continue;
       try {

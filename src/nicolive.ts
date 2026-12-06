@@ -222,6 +222,8 @@ export class CommentReceiver {
         ws.send(JSON.stringify({ type: "startWatching", data: { reconnect: isReconnect } }));
       };
       ws.onmessage = (e) => {
+        // stop() や置き換え後にキューから届いたメッセージは無視する（seat で keepSeatTimer が作り直されないように）
+        if (this.abort.signal.aborted || this.ws !== ws) return;
         let msg: { type?: string; data?: Record<string, unknown> };
         try {
           msg = JSON.parse(String(e.data));
