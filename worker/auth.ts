@@ -91,7 +91,7 @@ export async function callback(request: Request, env: Env): Promise<Response> {
     accessToken: token.access_token,
     refreshToken: token.refresh_token,
     userId,
-    expiresAt: Date.now() + token.expires_in * 1000,
+    expiresAt: Date.now() + expiresSeconds(token.expires_in) * 1000,
   };
   return redirectToPlay(null, [clear, await sessionCookie(env, session)]);
 }
@@ -138,9 +138,13 @@ export async function freshSession(
     ...session,
     accessToken: token.access_token,
     refreshToken: token.refresh_token || session.refreshToken,
-    expiresAt: Date.now() + token.expires_in * 1000,
+    expiresAt: Date.now() + expiresSeconds(token.expires_in) * 1000,
   };
   return { session: next, setCookie: await sessionCookie(env, next) };
+}
+
+function expiresSeconds(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 3600;
 }
 
 export function clearSessionCookie(): string {
