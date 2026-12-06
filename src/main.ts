@@ -1435,13 +1435,17 @@ game.on("rankingStart", () => {
 });
 game.on("reveal", () => {
   const u = game.lastRevealed;
-  if (firstPlaceCelebrated || !u || game.displayRank(u) !== 1) return;
+  // 下位から出すときは、同率 1 位が多くてまとめ行・人数行に 1 位が含まれても、1 位を出し終えるまで待つ
+  if (firstPlaceCelebrated || !u || game.displayRank(u) !== 1 || (game.reverseRank && game.rankingQueueLength > 0)) return;
   firstPlaceCelebrated = true;
-  if (game.settings.autoFanfare) {
-    sounds.stop("drumroll");
-    runEffect("fanfare");
-  }
+  sounds.stop("drumroll");
+  if (game.displayScore(u) <= 0) return;
+  if (game.settings.autoFanfare) runEffect("fanfare");
   if (game.settings.autoConfetti) runEffect("confetti");
+});
+game.on("rankingEnd", () => sounds.stop("drumroll"));
+game.on("state", () => {
+  if (game.playing) sounds.stop("drumroll");
 });
 
 /** 設定の「演出」タブの、効果音ごとの行（試聴・差し替え・元に戻す） */

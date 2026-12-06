@@ -107,4 +107,52 @@ describe("効果音", () => {
       globalThis.AudioContext = origAC;
     }
   });
+
+  it("play() が音の読み込みを待っている間に stop() や stopAll() が呼ばれたら、読み込み後に鳴らさない", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const decoded = { duration: 1 } as unknown as AudioBuffer;
+    const started: AudioBuffer[] = [];
+    const fakeCtx = {
+      state: "running",
+      destination: {},
+      createGain: () => ({ gain: { value: 1 }, connect() {} }),
+      createBufferSource: () => ({
+        buffer: null as AudioBuffer | null,
+        connect() {},
+        start(this: { buffer: AudioBuffer | null }) {
+          if (this.buffer) started.push(this.buffer);
+        },
+        stop() {},
+        onended: null,
+      }),
+      decodeAudioData: async () => {
+        await gate;
+        return decoded;
+      },
+      resume: async () => {},
+    };
+    const origAC = globalThis.AudioContext;
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = function () {
+      return fakeCtx;
+    };
+    try {
+      const store: SoundStore = {
+        get: async (id) => (id === "drumroll" || id === "fanfare" ? { name: `${id}.mp3`, blob: new Blob(["abc"]) } : null),
+        set: async () => {},
+        remove: async () => {},
+      };
+      const board = new SoundBoard(store);
+      await board.init();
+      const p1 = board.play("drumroll");
+      board.stop("drumroll");
+      const p2 = board.play("fanfare");
+      board.stopAll();
+      release();
+      await Promise.all([p1, p2]);
+      expect(started).toEqual([]);
+    } finally {
+      globalThis.AudioContext = origAC;
+    }
+  });
 });
