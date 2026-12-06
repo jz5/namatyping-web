@@ -29,6 +29,8 @@ interface Results {
   createdAt: string;
   expiresAt: string;
   ranking: Entry[];
+  /** 同じ放送で公開した曲（自分を含む。プレイした順）。デモや古い結果にはない */
+  broadcast?: { id: string; title: string; playedAt: string }[];
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -152,6 +154,7 @@ async function main(): Promise<void> {
   document.title = data.title ? `「${data.title}」の採点結果 - ニコ生タイピング` : "採点結果 - ニコ生タイピング";
   $("title").textContent = data.title ? `♪ ${data.title}` : "採点結果";
   $("meta").textContent = `${formatDate(data.playedAt)}・参加 ${data.ranking.length} 人`;
+  renderBroadcast(id, data.broadcast ?? []);
   $("ranking-section").hidden = false;
   $("ranking").replaceChildren(
     ...data.ranking.map((e) => {
@@ -169,6 +172,33 @@ async function main(): Promise<void> {
       const change = rankChangeElement(e.rank, e.previousRank);
       if (change) tr.cells[3].append(" ", change);
       return tr;
+    }),
+  );
+}
+
+/** 同じ放送で公開したほかの曲へのリンク。2 曲以上あるときだけ出す */
+function renderBroadcast(id: string, songs: NonNullable<Results["broadcast"]>): void {
+  if (songs.length < 2) return;
+  $("broadcast-section").hidden = false;
+  $("broadcast-songs").replaceChildren(
+    ...songs.map((s) => {
+      const li = document.createElement("li");
+      const time = document.createElement("span");
+      time.className = "broadcast-time";
+      time.textContent = new Date(s.playedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+      const title = s.title || "（曲名なし）";
+      if (s.id === id) {
+        const cur = document.createElement("strong");
+        cur.textContent = title;
+        cur.setAttribute("aria-current", "page");
+        li.append(time, cur);
+      } else {
+        const a = document.createElement("a");
+        a.href = `/play/r/${encodeURIComponent(s.id)}`;
+        a.textContent = title;
+        li.append(time, a);
+      }
+      return li;
     }),
   );
 }

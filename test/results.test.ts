@@ -12,7 +12,7 @@ vi.mock("../worker/auth", () => ({
   },
 }));
 
-const { publish, get, remove, userKey, pageMeta } = await import("../worker/results");
+const { publish, get, remove, userKey, broadcastKey, pageMeta } = await import("../worker/results");
 
 class MemoryKV {
   data = new Map<string, string>();
@@ -125,6 +125,78 @@ describe("採点結果の公開", () => {
     // 鍵が違えば別の値になる（鍵を知らなければ、ユーザー ID の番号を試しても同じ値を作れない）
     expect(await userKey({ ...env, NICO_CLIENT_SECRET: "other" }, "u1")).not.toBe(owner);
     expect(await userKey(env, "u2")).not.toBe(owner);
+  });
+
+  describe("同じ放送の曲", () => {
+    type Song = { id: string; title: string; playedAt: string };
+    const publishSong = async (title: string, playedAt: string, program?: string, user = "u1") => {
+      const res = await publish(post({ ...sample, title, playedAt, program }, { "X-Test-User": user }), env);
+      return ((await res.json()) as { id: string }).id;
+    };
+    const songsOf = async (id: string) => ((await (await get(id, env)).json()) as { broadcast: Song[] }).broadcast;
+
+    it("同じ配信者が同じ番組で公開した結果を、プレイした順にまとめる。番組 ID は保存しない", async () => {
+      const b = await publishSong("2 曲目", "2026-12-06T12:10:00.000Z", "lv345678901");
+      const a = await publishSong("1 曲目", "2026-12-06T12:00:00.000Z", "lv345678901");
+      const other = await publishSong("別の放送", "2026-12-06T12:05:00.000Z", "lv999");
+      const expected = [
+        { id: a, title: "1 曲目", playedAt: "2026-12-06T12:00:00.000Z" },
+        { id: b, title: "2 曲目", playedAt: "2026-12-06T12:10:00.000Z" },
+      ];
+      expect(await songsOf(a)).toEqual(expected);
+      expect(await songsOf(b)).toEqual(expected);
+      expect((await songsOf(other)).map((s) => s.id)).toEqual([other]);
+      const saved = [...kv.data.entries()].map(([k, v]) => `${k} ${v}`).join("\n");
+      expect(saved).not.toContain("lv345678901");
+    });
+
+    it("同じ番組でも、配信者が違えば別の放送", async () => {
+      const a = await publishSong("A", "2026-12-06T12:00:00.000Z", "lv1", "u1");
+      const b = await publishSong("B", "2026-12-06T12:01:00.000Z", "lv1", "u2");
+      expect((await songsOf(a)).map((s) => s.id)).toEqual([a]);
+      expect((await songsOf(b)).map((s) => s.id)).toEqual([b]);
+    });
+
+    it("番組に接続せずに公開した結果や、番組 ID の形が違うものはまとめない", async () => {
+      const a = await publishSong("A", "2026-12-06T12:00:00.000Z");
+      const b = await publishSong("B", "2026-12-06T12:01:00.000Z");
+      const c = await publishSong("C", "2026-12-06T12:02:00.000Z", "lv1/../x");
+      for (const id of [a, b, c]) expect((await songsOf(id)).map((s) => s.id)).toEqual([id]);
+      expect([...kv.data.keys()].some((k) => k.startsWith("broadcast:"))).toBe(false);
+    });
+
+    it("公開をやめた曲は一覧から外す。最後の 1 曲をやめれば一覧も消す", async () => {
+      const a = await publishSong("A", "2026-12-06T12:00:00.000Z", "lv1");
+      const b = await publishSong("B", "2026-12-06T12:01:00.000Z", "lv1");
+      const del = (id: string) =>
+        remove(new Request(`${ORIGIN}/play/api/results/${id}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-Test-User": "u1" } }), id, env);
+      await del(a);
+      expect((await songsOf(b)).map((s) => s.id)).toEqual([b]);
+      await del(b);
+      expect([...kv.data.keys()].some((k) => k.startsWith("broadcast:"))).toBe(false);
+    });
+
+    it("放送の一覧を書き換えられなくても、公開と取り消しは成功にする（二重に公開させない）", async () => {
+      const put = kv.put.bind(kv);
+      kv.put = async (key: string, value: string) => {
+        if (key.startsWith("broadcast:")) throw new Error("KV error");
+        return put(key, value);
+      };
+      const res = await publish(post({ ...sample, program: "lv1" }), env);
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      expect((await songsOf(id)).map((s) => s.id)).toEqual([id]);
+      const del = remove(new Request(`${ORIGIN}/play/api/results/${id}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-Test-User": "u1" } }), id, env);
+      expect((await del).status).toBe(204);
+    });
+
+    it("放送のキーは、配信者のユーザー ID と番組 ID から作る鍵付きのハッシュ（ユーザー ID のハッシュとは別の鍵）", async () => {
+      const key = await broadcastKey(env, "u1", "lv1");
+      expect(key).toMatch(/^[0-9a-f]{32}$/);
+      expect(await broadcastKey(env, "u1", "lv2")).not.toBe(key);
+      expect(await broadcastKey(env, "u2", "lv1")).not.toBe(key);
+      expect((await userKey(env, "u1:lv1")).slice(0, 32)).not.toBe(key);
+    });
   });
 
   it("ハッシュにする前に公開した結果（ユーザー ID のまま）も、本人なら取り消せる", async () => {

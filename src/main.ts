@@ -1067,7 +1067,9 @@ async function publishResults(): Promise<void> {
     const res = await fetch("/play/api/results", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      // 曲を流した番組の ID も送る（流したあとで配信を終えて公開しても、その放送にまとまるように。途中で接続したなら今の番組）。
+      // サーバーは同じ放送の結果をまとめるのに使い、番組 ID そのものは保存しない
+      body: JSON.stringify({ ...data, program: (currentPlay?.program || (receiver && game.connected ? connectedProgram : "")) || undefined }),
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; url?: string; error?: string };
     if (!res.ok || !body.id || !body.url) throw new Error(body.error ?? `公開できませんでした（${res.status}）`);
@@ -1436,13 +1438,21 @@ game.on("state", () => {
 // ---- 1 曲ごとの採点結果の控え（Web 版で追加。src/plays.ts） ----
 
 const plays = typeof indexedDB === "undefined" ? null : indexedDbPlays();
-/** 今流している（最後に流した）曲の控え。曲を流し始めるたびに作り直す */
-let currentPlay: { id: string; startedAt: string; downloaded: boolean } | null = null;
+/**
+ * 今流している（最後に流した）曲の控え。曲を流し始めるたびに作り直す。
+ * program は流し始めたときに接続していた番組（採点結果を公開するとき、同じ放送の結果をまとめるのに使う）
+ */
+let currentPlay: { id: string; startedAt: string; downloaded: boolean; program: string } | null = null;
 let wasPlaying = false;
 game.on("state", () => {
   if (game.playing && !wasPlaying) {
     const now = new Date();
-    currentPlay = { id: `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, startedAt: now.toISOString(), downloaded: false };
+    currentPlay = {
+      id: `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      startedAt: now.toISOString(),
+      downloaded: false,
+      program: receiver && game.connected ? connectedProgram : "",
+    };
   }
   wasPlaying = game.playing;
 });

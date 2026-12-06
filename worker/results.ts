@@ -12,6 +12,10 @@
  *   GET    /play/api/results/<ID>   … 公開した結果
  *   DELETE /play/api/results/<ID>   … 公開をやめる（公開した本人だけ）
  *   GET    /play/r/<ID>             … 結果のページ（静的ファイル results.html を返す）
+ *
+ * 配信者は 1 つの放送で何曲も遊び、1 曲ずつ公開する。同じ放送で公開した結果は、結果のページから互いに行き来できる。
+ * そのため、公開するときに番組 ID（lv…）を受け取り、配信者と番組から「放送のキー」（鍵付きのハッシュ）を作って、
+ * 放送ごとの一覧（KV の broadcast:<キー>）に足す。番組 ID そのものは保存しない（結果のページから放送をたどれないように）。
  */
 import { readSession, type Env } from "./auth";
 
@@ -52,7 +56,25 @@ interface Stored {
   createdAt: string;
   expiresAt: string;
   data: PublishedResults;
+  /** 放送のキー（番組に接続して公開したときだけ） */
+  broadcast?: string;
 }
+
+/** 同じ放送で公開した結果の一覧（KV の broadcast:<キー>） */
+interface BroadcastIndex {
+  items: { id: string; title: string; playedAt: string; expiresAt: string }[];
+}
+
+/** 放送の中の曲として、ページに出す項目 */
+export interface BroadcastSong {
+  id: string;
+  title: string;
+  playedAt: string;
+}
+
+const PROGRAM_ID = /^lv\d{1,15}$/;
+/** 1 つの放送の一覧に入れる曲の数の上限（1 日に公開できる回数より多く） */
+const MAX_BROADCAST_SONGS = 100;
 
 const TTL_SECONDS = 60 * 60 * 24 * 30;
 const MAX_BYTES = 512 * 1024;
@@ -73,8 +95,13 @@ export async function publish(request: Request, env: ResultsEnv): Promise<Respon
   const body = await request.text();
   if (new TextEncoder().encode(body).length > MAX_BYTES) return error(413, "採点結果が大きすぎます");
   let data: PublishedResults;
+  let program: string | null;
   try {
-    data = sanitize(JSON.parse(body));
+    const raw: unknown = JSON.parse(body);
+    data = sanitize(raw);
+    // 番組 ID は、同じ放送の結果をまとめるためだけに使い、そのままは保存しない
+    const p = obj(raw).program;
+    program = typeof p === "string" && PROGRAM_ID.test(p) ? p : null;
   } catch (e) {
     return error(400, e instanceof Error ? e.message : "採点結果の形式が正しくありません");
   }
@@ -88,13 +115,22 @@ export async function publish(request: Request, env: ResultsEnv): Promise<Respon
 
   const id = randomId();
   const now = new Date();
+  const broadcast = program ? await broadcastKey(env, session.userId, program) : undefined;
   const stored: Stored = {
     owner,
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + TTL_SECONDS * 1000).toISOString(),
     data,
+    ...(broadcast ? { broadcast } : {}),
   };
   await env.RESULTS.put(`results:${id}`, JSON.stringify(stored), { expirationTtl: TTL_SECONDS });
+  if (broadcast) {
+    // 結果はもう保存した。一覧に足せなくても公開はできている（ほかの曲へのリンクが出ないだけ）ので、失敗にはしない。
+    // 失敗にすると、配信者がもう一度押して、同じ曲を二重に公開してしまう
+    await updateBroadcast(env, broadcast, (items) =>
+      [...items, { id, title: data.title, playedAt: data.playedAt, expiresAt: stored.expiresAt }].slice(-MAX_BROADCAST_SONGS),
+    ).catch((e) => console.error("放送の一覧に足せませんでした", e));
+  }
   return Response.json(
     { id, url: `${url.origin}/play/r/${id}`, expiresAt: stored.expiresAt },
     { status: 201, headers: { "Cache-Control": "no-store" } },
@@ -104,8 +140,15 @@ export async function publish(request: Request, env: ResultsEnv): Promise<Respon
 export async function get(id: string, env: ResultsEnv): Promise<Response> {
   const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json");
   if (!stored) return error(404, "採点結果が見つかりません（公開をやめたか、期限が過ぎました）");
+  // 同じ放送で公開した曲（自分を含む。プレイした順）。放送がわからなければ自分だけ
+  let songs: BroadcastSong[] = [{ id, title: stored.data.title, playedAt: stored.data.playedAt }];
+  if (stored.broadcast) {
+    const index = await env.RESULTS.get<BroadcastIndex>(`broadcast:${stored.broadcast}`, "json").catch(() => null);
+    const items = liveItems(index?.items ?? []);
+    if (items.some((s) => s.id === id)) songs = items.map(({ id, title, playedAt }) => ({ id, title, playedAt }));
+  }
   return Response.json(
-    { ...stored.data, createdAt: stored.createdAt, expiresAt: stored.expiresAt },
+    { ...stored.data, createdAt: stored.createdAt, expiresAt: stored.expiresAt, broadcast: songs },
     { headers: { "Cache-Control": "public, max-age=60" } },
   );
 }
@@ -122,7 +165,40 @@ export async function remove(request: Request, id: string, env: ResultsEnv): Pro
   const owner = await userKey(env, session.userId);
   if (stored.owner !== owner && stored.owner !== session.userId) return error(403, "公開した本人だけが取り消せます");
   await env.RESULTS.delete(`results:${id}`);
+  // 一覧から外せなくても、取り消しはできている（一覧に残ったリンクは「見つかりません」になり、30 日で消える）
+  if (stored.broadcast) {
+    await updateBroadcast(env, stored.broadcast, (items) => items.filter((s) => s.id !== id)).catch((e) =>
+      console.error("放送の一覧から外せませんでした", e),
+    );
+  }
   return new Response(null, { status: 204 });
+}
+
+/**
+ * 放送の一覧を読み、change で変えて書き戻す。期限の過ぎた曲は外し、プレイした順に並べる。空になれば消す。
+ *
+ * 読んで書き戻すので、同じ放送の公開・取り消しが数秒のうちに重なると、片方の変更が消えることがある
+ * （KV は書き込みの順を守らず、読み取りもしばらくキャッシュされる）。配信者が 1 曲ずつ手で公開する使い方では
+ * まず重ならず、消えても結果そのものは残る（一覧に出ないだけ）ので、このままにしている。
+ * 確実にするなら、放送ごとの Durable Object にする。
+ */
+async function updateBroadcast(env: ResultsEnv, key: string, change: (items: BroadcastIndex["items"]) => BroadcastIndex["items"]): Promise<void> {
+  const name = `broadcast:${key}`;
+  const index = await env.RESULTS.get<BroadcastIndex>(name, "json").catch(() => null);
+  const items = liveItems(change(liveItems(index?.items ?? [])));
+  if (items.length === 0) {
+    await env.RESULTS.delete(name);
+    return;
+  }
+  // 一覧は、いちばん新しい結果と同じだけ残す
+  const last = Math.max(...items.map((s) => Date.parse(s.expiresAt)));
+  const ttl = Math.max(60, Math.ceil((last - Date.now()) / 1000));
+  await env.RESULTS.put(name, JSON.stringify({ items } satisfies BroadcastIndex), { expirationTtl: ttl });
+}
+
+function liveItems(items: BroadcastIndex["items"]): BroadcastIndex["items"] {
+  const now = Date.now();
+  return items.filter((s) => Date.parse(s.expiresAt) > now).sort((a, b) => (a.playedAt < b.playedAt ? -1 : a.playedAt > b.playedAt ? 1 : 0));
 }
 
 /**
@@ -131,18 +207,31 @@ export async function remove(request: Request, id: string, env: ResultsEnv): Pro
  * すべての番号を試すと元に戻せてしまう。そこで、サーバーだけが知る鍵で HMAC にする。
  * 鍵はクライアントシークレットから導出する（シークレットを変えると、公開済みの結果は取り消せなくなる。30 日で消える）。
  */
-export async function userKey(env: Env, userId: string): Promise<string> {
+export function userKey(env: Env, userId: string): Promise<string> {
+  return keyedHash(env, "user-id", userId);
+}
+
+/**
+ * 放送のキー。同じ配信者が同じ番組で公開した結果をまとめるのに使う。
+ * 番組 ID は誰でも見られるので、配信者のユーザー ID とあわせて鍵付きのハッシュにし、どちらも元に戻せないようにする
+ */
+export async function broadcastKey(env: Env, userId: string, programId: string): Promise<string> {
+  return (await keyedHash(env, "broadcast", `${userId}:${programId}`)).slice(0, 32);
+}
+
+/** サーバーだけが知る鍵（クライアントシークレットから HKDF で導出。info で用途ごとに別の鍵）で HMAC-SHA256 にする */
+async function keyedHash(env: Env, info: string, value: string): Promise<string> {
   if (!env.NICO_CLIENT_SECRET) throw new Error("NICO_CLIENT_SECRET が設定されていません");
   const text = new TextEncoder();
   const ikm = await crypto.subtle.importKey("raw", text.encode(env.NICO_CLIENT_SECRET), "HKDF", false, ["deriveKey"]);
   const key = await crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: text.encode("namatyping-web"), info: text.encode("user-id") },
+    { name: "HKDF", hash: "SHA-256", salt: text.encode("namatyping-web"), info: text.encode(info) },
     ikm,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
   );
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, text.encode(userId)));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, text.encode(value)));
   return [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
