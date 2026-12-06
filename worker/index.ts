@@ -38,7 +38,7 @@ export function fromOtherSite(request: Request, url: URL): boolean {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
 
@@ -55,6 +55,12 @@ export default {
       return text(405, "Method Not Allowed");
     }
     if (route === "POST /play/api/results") return results.publish(request, env);
+    const broadcastMatch = /^\/play\/api\/results\/([^/]+)\/broadcast$/.exec(url.pathname);
+    if (broadcastMatch) {
+      if (!results.RESULT_ID.test(broadcastMatch[1])) return text(404, "Not Found");
+      if (request.method === "GET" || request.method === "HEAD") return results.broadcastRanking(request, broadcastMatch[1], env, ctx);
+      return text(405, "Method Not Allowed");
+    }
     const apiResultsMatch = /^\/play\/api\/results\/([^/]+)$/.exec(url.pathname);
     if (apiResultsMatch) {
       if (!results.RESULT_ID.test(apiResultsMatch[1])) return text(404, "Not Found");

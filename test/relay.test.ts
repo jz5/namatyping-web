@@ -50,4 +50,14 @@ describe("Worker のルーティングと Origin 検証", () => {
     const del = await worker.fetch(new Request("https://namatyping.pronama.jp/play/r/Abcdefghij", { method: "DELETE" }), env, ctx);
     expect(del.status).toBe(405);
   });
+
+  it("放送の合計ランキング（/play/api/results/<ID>/broadcast）は GET・HEAD だけ。形の違う ID と知らない ID は 404", async () => {
+    const kvEnv = { ...env, RESULTS: { get: async () => null } as unknown as KVNamespace };
+    const at = (id: string, method = "GET") => worker.fetch(new Request(`https://namatyping.pronama.jp/play/api/results/${id}/broadcast`, { method }), kvEnv, ctx);
+    expect((await at("Abcdefghij", "POST")).status).toBe(405);
+    expect((await at("Abcdefghij", "DELETE")).status).toBe(405);
+    expect((await at("bad-id")).status).toBe(404);
+    expect((await at("Abcdefghij")).status).toBe(404);
+    expect((await at("Abcdefghij", "HEAD")).status).toBe(404);
+  });
 });

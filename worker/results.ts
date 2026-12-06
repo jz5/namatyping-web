@@ -10,6 +10,7 @@
  *
  *   POST   /play/api/results        … 公開する（ログインが必要）
  *   GET    /play/api/results/<ID>   … 公開した結果
+ *   GET    /play/api/results/<ID>/broadcast … 同じ放送で公開した曲の名前と点数（合計ランキング用）
  *   DELETE /play/api/results/<ID>   … 公開をやめる（公開した本人だけ）
  *   GET    /play/r/<ID>             … 結果のページ（静的ファイル results.html を返す）
  *
@@ -151,6 +152,89 @@ export async function get(id: string, env: ResultsEnv): Promise<Response> {
     { ...stored.data, createdAt: stored.createdAt, expiresAt: stored.expiresAt, broadcast: songs },
     { headers: { "Cache-Control": "public, max-age=60" } },
   );
+}
+
+/** 名前を付けていない参加者の名前（src/core/game.ts の Player.name と同じ。src/broadcastRanking.ts にも同じ値がある） */
+const ANONYMOUS_NAME = "名無し";
+/** 放送の合計ランキングの応答をキャッシュする秒数（見る人どうしで共有する） */
+const BROADCAST_RANKING_MAX_AGE = 60;
+
+/** 合計ランキング用に返す、1 曲ぶんの名前と点数 */
+export interface BroadcastSongRanking {
+  id: string;
+  title: string;
+  playedAt: string;
+  ranking: { name: string; score: number }[];
+}
+
+/**
+ * 同じ放送で公開した曲（自分を含む。プレイした順）の、名前と点数だけを返す。結果のページの「この放送の合計ランキング」に使う。
+ * ブラウザが曲の数だけ結果を丸ごと読まなくて済むよう、KV はここでまとめて読み、Cache API で 60 秒ほど共有する。
+ * 返すのは公開ページにもともと出ている名前・点数・曲名・日時だけ（判定の履歴やユーザー ID は返さない）。
+ * 「名無し」と空の名前は、別の人を 1 人にまとめてしまうので返さない。
+ * 読めなかった曲（取り消したのに一覧に残っていたものなど）は missing に数を入れる。
+ */
+export async function broadcastRanking(
+  request: Request,
+  id: string,
+  env: ResultsEnv,
+  ctx?: Pick<ExecutionContext, "waitUntil">,
+  cache: Cache | undefined = (globalThis as { caches?: CacheStorage & { default?: Cache } }).caches?.default,
+): Promise<Response> {
+  const head = request.method === "HEAD";
+  // クエリを変えてキャッシュを外されないよう、キーは ID だけで決める
+  const key = new Request(`${new URL(request.url).origin}/play/api/results/${id}/broadcast`);
+  const hit = await cache?.match(key).catch(() => undefined);
+  if (hit) return head ? new Response(null, { status: hit.status, headers: hit.headers }) : hit;
+
+  const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json");
+  if (!stored) return error(404, "採点結果が見つかりません（公開をやめたか、期限が過ぎました）");
+  // 読み取りに失敗した（一時的な）ときは、欠けた結果をキャッシュしない
+  let failed = false;
+  let items: { id: string }[] = [{ id }];
+  if (stored.broadcast) {
+    const index = await env.RESULTS.get<BroadcastIndex>(`broadcast:${stored.broadcast}`, "json").catch(() => {
+      failed = true;
+      return null;
+    });
+    const live = liveItems(index?.items ?? []);
+    if (live.some((s) => s.id === id)) items = live;
+  }
+  const loaded = await Promise.all(
+    items.map(async (s) => {
+      if (s.id === id) return stored;
+      return env.RESULTS.get<Stored>(`results:${s.id}`, "json").catch(() => {
+        failed = true;
+        return null;
+      });
+    }),
+  );
+  const songs: BroadcastSongRanking[] = [];
+  loaded.forEach((st, i) => {
+    if (!st) return;
+    songs.push({
+      id: items[i].id,
+      title: st.data.title,
+      playedAt: st.data.playedAt,
+      ranking: st.data.ranking.filter((r) => isNamed(r.name)).map((r) => ({ name: r.name, score: r.score })),
+    });
+  });
+  const res = Response.json(
+    { songs, missing: items.length - songs.length },
+    { headers: { "Cache-Control": `public, max-age=${BROADCAST_RANKING_MAX_AGE}` } },
+  );
+  if (cache && !failed) {
+    const put = cache.put(key, res.clone()).catch((e) => console.error("合計ランキングをキャッシュできませんでした", e));
+    if (ctx) ctx.waitUntil(put);
+    else await put;
+  }
+  return head ? new Response(null, { status: res.status, headers: res.headers }) : res;
+}
+
+/** 合計に入れる名前か（「名無し」と空の名前は入れない） */
+function isNamed(name: string): boolean {
+  const n = name.trim();
+  return n !== "" && n !== ANONYMOUS_NAME;
 }
 
 export async function remove(request: Request, id: string, env: ResultsEnv): Promise<Response> {

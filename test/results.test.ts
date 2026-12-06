@@ -12,7 +12,7 @@ vi.mock("../worker/auth", () => ({
   },
 }));
 
-const { publish, get, remove, userKey, broadcastKey, pageMeta } = await import("../worker/results");
+const { publish, get, remove, userKey, broadcastKey, pageMeta, broadcastRanking } = await import("../worker/results");
 
 class MemoryKV {
   data = new Map<string, string>();
@@ -188,6 +188,99 @@ describe("採点結果の公開", () => {
       expect((await songsOf(id)).map((s) => s.id)).toEqual([id]);
       const del = remove(new Request(`${ORIGIN}/play/api/results/${id}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-Test-User": "u1" } }), id, env);
       expect((await del).status).toBe(204);
+    });
+
+    describe("合計ランキング用の名前と点数（/play/api/results/<ID>/broadcast）", () => {
+      const entry = (name: string, score: number, id = "secret-user-id") => ({ ...sample.ranking[0], name, score, id });
+      const publishWith = async (title: string, playedAt: string, ranking: unknown[], program = "lv1") => {
+        const res = await publish(post({ ...sample, title, playedAt, program, ranking }), env);
+        return ((await res.json()) as { id: string }).id;
+      };
+      const req = (id: string, method = "GET") => new Request(`${ORIGIN}/play/api/results/${id}/broadcast?x=1`, { method });
+
+      it("同じ放送の曲ごとに、曲名と名前・点数だけを返す。ユーザー ID・判定の履歴・番組 ID は返さない", async () => {
+        const a = await publishWith("1 曲目", "2026-12-06T12:00:00.000Z", [entry("たろう", 900), entry("はなこ", 800)]);
+        const b = await publishWith("2 曲目", "2026-12-06T12:10:00.000Z", [entry("はなこ", 1000)]);
+        const res = await broadcastRanking(req(b), b, env);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
+        const text = await res.text();
+        expect(JSON.parse(text)).toEqual({
+          songs: [
+            { id: a, title: "1 曲目", playedAt: "2026-12-06T12:00:00.000Z", ranking: [{ name: "たろう", score: 900 }, { name: "はなこ", score: 800 }] },
+            { id: b, title: "2 曲目", playedAt: "2026-12-06T12:10:00.000Z", ranking: [{ name: "はなこ", score: 1000 }] },
+          ],
+          missing: 0,
+        });
+        for (const secret of ["secret-user-id", "owner", "broadcast", "results", "Great", "totalScore", "previousRank", "あのひ"]) expect(text).not.toContain(secret);
+      });
+
+      it("「名無し」と空の名前は返さない", async () => {
+        const a = await publishWith("曲", "2026-12-06T12:00:00.000Z", [entry("名無し", 1000), entry("", 900), entry("たろう", 500)]);
+        const data = (await (await broadcastRanking(req(a), a, env)).json()) as { songs: { ranking: unknown[] }[] };
+        expect(data.songs[0].ranking).toEqual([{ name: "たろう", score: 500 }]);
+      });
+
+      it("知らない ID は 404", async () => {
+        const res = await broadcastRanking(req("Unknown000"), "Unknown000", env);
+        expect(res.status).toBe(404);
+        expect(res.headers.get("Cache-Control")).toBe("no-store");
+      });
+
+      it("放送にまとめていない結果は、その曲だけを返す", async () => {
+        const a = await publish(post(sample), env).then(async (r) => ((await r.json()) as { id: string }).id);
+        const data = (await (await broadcastRanking(req(a), a, env)).json()) as { songs: { id: string }[]; missing: number };
+        expect(data.songs.map((s) => s.id)).toEqual([a]);
+        expect(data.missing).toBe(0);
+      });
+
+      it("一覧に残っているのに読めない曲は missing に数える", async () => {
+        const a = await publishWith("A", "2026-12-06T12:00:00.000Z", [entry("たろう", 1)]);
+        const b = await publishWith("B", "2026-12-06T12:01:00.000Z", [entry("たろう", 2)]);
+        kv.data.delete(`results:${a}`); // 一覧から外せないまま消えた結果
+        const data = (await (await broadcastRanking(req(b), b, env)).json()) as { songs: { id: string }[]; missing: number };
+        expect(data.songs.map((s) => s.id)).toEqual([b]);
+        expect(data.missing).toBe(1);
+      });
+
+      it("応答を Cache API にクエリを外した URL でキャッシュし、見る人どうしで使い回す。読み取りに失敗したときはキャッシュしない", async () => {
+        const a = await publishWith("A", "2026-12-06T12:00:00.000Z", [entry("たろう", 1)]);
+        const b = await publishWith("B", "2026-12-06T12:01:00.000Z", [entry("たろう", 2)]);
+        const stored = new Map<string, Response>();
+        const cache = {
+          match: async (r: Request) => stored.get(r.url)?.clone(),
+          put: async (r: Request, res: Response) => void stored.set(r.url, res),
+        } as unknown as Cache;
+        const waits: Promise<unknown>[] = [];
+        const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p) };
+
+        // 読み取りに失敗した曲があれば、キャッシュしない
+        const get0 = kv.get.bind(kv);
+        kv.get = async (key: string, type?: string) => {
+          if (key === `results:${a}`) throw new Error("KV error");
+          return get0(key, type);
+        };
+        const partial = (await (await broadcastRanking(req(b), b, env, ctx, cache)).json()) as { missing: number };
+        expect(partial.missing).toBe(1);
+        await Promise.all(waits);
+        expect(stored.size).toBe(0);
+        kv.get = get0;
+
+        await broadcastRanking(req(b), b, env, ctx, cache);
+        await Promise.all(waits);
+        expect([...stored.keys()]).toEqual([`${ORIGIN}/play/api/results/${b}/broadcast`]);
+        // キャッシュがあれば KV は読まない
+        kv.get = async () => {
+          throw new Error("KV を読んだ");
+        };
+        const cached = (await (await broadcastRanking(req(b), b, env, ctx, cache)).json()) as { songs: unknown[]; missing: number };
+        expect(cached.songs).toHaveLength(2);
+        expect(cached.missing).toBe(0);
+        // HEAD は本文なし
+        const head = await broadcastRanking(req(b, "HEAD"), b, env, ctx, cache);
+        expect(head.status).toBe(200);
+        expect(await head.text()).toBe("");
+      });
     });
 
     it("放送のキーは、配信者のユーザー ID と番組 ID から作る鍵付きのハッシュ（ユーザー ID のハッシュとは別の鍵）", async () => {

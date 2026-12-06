@@ -95,11 +95,12 @@ export interface RecordStore {
   clear(): Promise<void>;
 }
 
+/** IndexedDB の記録。前の版で読み込んだ形のおかしい記録が残っていても、読み出すときに直す（直せないものは無いものとする） */
 export function indexedDbRecords(): RecordStore {
   return {
-    get: async (key) => (await run<SongRecord | undefined>("records", "readonly", (s) => s.get(key))) ?? null,
+    get: async (key) => normalizeSongRecord(await run<unknown>("records", "readonly", (s) => s.get(key))),
     put: (r) => run("records", "readwrite", (s) => s.put(r, r.key)),
-    all: () => run<SongRecord[]>("records", "readonly", (s) => s.getAll()),
+    all: async () => (await run<unknown[]>("records", "readonly", (s) => s.getAll())).map(normalizeSongRecord).filter((r) => r !== null),
     clear: () => run("records", "readwrite", (s) => s.clear()),
   };
 }
@@ -127,24 +128,116 @@ export function exportRecords(songs: SongRecord[], at: string): RecordsFile {
   return { app: "namatyping-web", kind: "records", version: 1, exportedAt: at, songs };
 }
 
-/** 読み込んだファイルを確かめる。おかしければ例外 */
-export function parseRecordsFile(text: string): SongRecord[] {
-  const data = JSON.parse(text) as Partial<RecordsFile>;
+/** 読み込むファイルの大きさの上限 */
+export const RECORDS_FILE_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * 読み込んだファイルを確かめる。記録のファイルでなければ例外。
+ * 曲・参加者・最近の点数は 1 つずつ確かめ、直せるものは直し、直せないものは捨てる。捨てた曲の数を skipped で返す
+ */
+export function parseRecordsFile(text: string): { songs: SongRecord[]; skipped: number } {
+  let data: Partial<RecordsFile>;
+  try {
+    data = JSON.parse(text) as Partial<RecordsFile>;
+  } catch {
+    throw new Error("JSON のファイルではありません");
+  }
   if (data?.app !== "namatyping-web" || data.kind !== "records" || !Array.isArray(data.songs)) {
     throw new Error("ニコ生タイピング Web 版の記録のファイルではありません");
   }
-  return data.songs.filter((s) => {
-    if (typeof s?.key !== "string" || typeof s.players !== "object" || s.players === null || Array.isArray(s.players)) return false;
-    return Object.values(s.players).every(
-      (p) =>
-        typeof p === "object" &&
-        p !== null &&
-        typeof p.best === "number" &&
-        typeof p.last === "number" &&
-        typeof p.plays === "number" &&
-        Array.isArray(p.history),
-    );
-  });
+  const songs: SongRecord[] = [];
+  let skipped = 0;
+  for (const raw of data.songs as unknown[]) {
+    const song = normalizeSongRecord(raw);
+    if (song) songs.push(song);
+    else skipped++;
+  }
+  return { songs, skipped };
+}
+
+/** ファイルから記録を読み込み、今の記録に合わせて保存する */
+export async function importRecordsFile(
+  file: { size: number; text(): Promise<string> },
+  store: RecordStore,
+): Promise<{ imported: number; skipped: number }> {
+  if (file.size > RECORDS_FILE_MAX_BYTES) {
+    throw new Error(`ファイルが大きすぎます（${Math.floor(RECORDS_FILE_MAX_BYTES / 1024 / 1024)} MB まで）`);
+  }
+  const { songs, skipped } = parseRecordsFile(await file.text());
+  for (const song of songs) await store.put(mergeRecords(await store.get(song.key), song));
+  return { imported: songs.length, skipped };
+}
+
+/** 読み込みの結果の知らせ（例：「3 曲の記録を読み込みました。形のおかしい 1 曲は読み込みませんでした」） */
+export function importRecordsMessage(r: { imported: number; skipped: number }): string {
+  const msg = `${r.imported} 曲の記録を読み込みました`;
+  return r.skipped > 0 ? `${msg}。形のおかしい ${r.skipped} 曲は読み込みませんでした` : msg;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isScore = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+/** 日時として読めれば ISO 形式にそろえて返す。読めなければ null */
+function toIso(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
+
+function normalizePlayer(userId: string, raw: unknown): PlayerRecord | null {
+  if (!isObject(raw) || !isScore(raw.best) || !isScore(raw.last)) return null;
+  const history: { score: number; at: string }[] = [];
+  for (const h of Array.isArray(raw.history) ? (raw.history as unknown[]) : []) {
+    const at = isObject(h) && isScore(h.score) ? toIso(h.at) : null;
+    if (at) history.push({ score: (h as { score: number }).score, at });
+  }
+  const lastAt = toIso(raw.lastAt) ?? history[0]?.at ?? null;
+  if (!lastAt) return null;
+  return {
+    name: typeof raw.name === "string" ? raw.name : userId,
+    best: raw.best,
+    bestAt: toIso(raw.bestAt) ?? lastAt,
+    last: raw.last,
+    lastAt,
+    plays: isCount(raw.plays) ? Math.max(raw.plays, 1) : Math.max(history.length, 1),
+    history: history.slice(0, HISTORY),
+  };
+}
+
+/**
+ * 1 曲ぶんの記録を確かめて直す。曲の見分け（key）や参加者の一覧がないなど、直せなければ null。
+ * 形のおかしい参加者は捨て、この曲の最高点が読めなければ参加者の自己ベストから作り直す
+ */
+export function normalizeSongRecord(raw: unknown): SongRecord | null {
+  if (!isObject(raw) || typeof raw.key !== "string" || raw.key === "" || !isObject(raw.players)) return null;
+  const players: Record<string, PlayerRecord> = {};
+  for (const [userId, p] of Object.entries(raw.players)) {
+    if (userId === "__proto__") continue;
+    const player = normalizePlayer(userId, p);
+    if (player) players[userId] = player;
+  }
+  const list = Object.values(players);
+  const latest = list.reduce<string | null>((m, p) => (m === null || p.lastAt > m ? p.lastAt : m), null);
+  const lastPlayedAt = toIso(raw.lastPlayedAt) ?? latest;
+  if (!lastPlayedAt) return null;
+  let best: SongRecord["best"] = null;
+  const b = raw.best;
+  const bestAt = isObject(b) ? toIso(b.at) : null;
+  if (isObject(b) && typeof b.userId === "string" && isScore(b.score) && bestAt) {
+    best = { userId: b.userId, name: typeof b.name === "string" ? b.name : b.userId, score: b.score, at: bestAt };
+  } else {
+    for (const [userId, p] of Object.entries(players)) {
+      if (p.best > 0 && (!best || p.best > best.score)) best = { userId, name: p.name, score: p.best, at: p.bestAt };
+    }
+  }
+  return {
+    key: raw.key,
+    title: typeof raw.title === "string" ? raw.title : "",
+    plays: isCount(raw.plays) ? raw.plays : list.reduce((n, p) => Math.max(n, p.plays), 0),
+    lastPlayedAt,
+    best,
+    players,
+  };
 }
 
 /** 読み込んだ記録を、今の記録に合わせる（自己ベスト・最高点は高いほう、回数は多いほう、名前と前回は新しいほう） */
@@ -188,4 +281,95 @@ export function mergeRecords(a: SongRecord | null, b: SongRecord): SongRecord {
     best: bests.sort((x, y) => y.score - x.score)[0] ?? null,
     players,
   };
+}
+
+// ---- 参加者ごとの戦績（採点・記録ツール用） ----
+
+export interface PlayerSongEntry {
+  songKey: string;
+  title: string;
+  best: number;
+  bestAt: string;
+  last: number;
+  lastAt: string;
+  plays: number;
+  isSongBest: boolean;
+  history: { score: number; at: string }[];
+}
+
+export interface PlayerSummary {
+  userId: string;
+  name: string;
+  /** 記録のある曲数 */
+  songs: number;
+  /** 延べプレイ回数 */
+  totalPlays: number;
+  /** 自己ベストの平均点（四捨五入） */
+  avgBest: number;
+  /** この曲の最高点を持っている曲の数 */
+  crowns: number;
+  lastPlayedAt: string;
+  /** 自己ベストの高い順 */
+  entries: PlayerSongEntry[];
+}
+
+/** 曲ごとの記録から、参加者ごとの戦績をまとめる（延べ回数の多い順。同じなら平均自己ベストの高い順、それも同じなら最後に遊んだのが新しい順） */
+export function summarizePlayers(songs: readonly SongRecord[]): PlayerSummary[] {
+  const map = new Map<string, { userId: string; name: string; lastPlayedAt: string; entries: PlayerSongEntry[] }>();
+  for (const s of songs) {
+    for (const [userId, p] of Object.entries(s.players)) {
+      let row = map.get(userId);
+      if (!row) {
+        row = { userId, name: p.name, lastPlayedAt: p.lastAt, entries: [] };
+        map.set(userId, row);
+      } else if (p.lastAt > row.lastPlayedAt) {
+        row.name = p.name;
+        row.lastPlayedAt = p.lastAt;
+      }
+      row.entries.push({
+        songKey: s.key,
+        title: s.title,
+        best: p.best,
+        bestAt: p.bestAt,
+        last: p.last,
+        lastAt: p.lastAt,
+        plays: p.plays,
+        isSongBest: s.best?.userId === userId && s.best.score === p.best,
+        history: p.history,
+      });
+    }
+  }
+  return [...map.values()]
+    .map((r): PlayerSummary => {
+      const entries = [...r.entries].sort((a, b) => b.best - a.best || b.plays - a.plays);
+      const totalPlays = entries.reduce((n, e) => n + e.plays, 0);
+      const avgBest = entries.length > 0 ? Math.round(entries.reduce((n, e) => n + e.best, 0) / entries.length) : 0;
+      const crowns = entries.filter((e) => e.isSongBest).length;
+      return {
+        userId: r.userId,
+        name: r.name,
+        songs: entries.length,
+        totalPlays,
+        avgBest,
+        crowns,
+        lastPlayedAt: r.lastPlayedAt,
+        entries,
+      };
+    })
+    .sort((a, b) => b.totalPlays - a.totalPlays || b.avgBest - a.avgBest || (a.lastPlayedAt < b.lastPlayedAt ? 1 : a.lastPlayedAt > b.lastPlayedAt ? -1 : 0));
+}
+
+/** 名前・ユーザー ID で参加者を絞り込む（全角・半角、大小文字、ひらがな・カタカナを区別しない） */
+export function matchesPlayerQuery(p: Pick<PlayerSummary, "name" | "userId">, query: string): boolean {
+  const q = normalizeQuery(query);
+  if (q === "") return true;
+  return normalizeQuery(p.name).includes(q) || normalizeQuery(p.userId).includes(q);
+}
+
+function normalizeQuery(s: string): string {
+  return s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/\s+/g, "");
 }
