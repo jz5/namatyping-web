@@ -258,7 +258,7 @@ export class CommentReceiver {
         this.cb.onLog(`WebSocket 切断 (${e.code})`);
         // messageServer を受け取る前に切断された場合は呼び出し元を待たせ続けない
         if (!settled) {
-          fail(new Error(`WebSocket 切断 (${e.code})`));
+          fail(new Error(`WebSocket 切断（${e.code}）`));
           return;
         }
         // 自分で閉じた（stop した・置き換えた）のなら何もしない

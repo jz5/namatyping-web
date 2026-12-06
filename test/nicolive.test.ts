@@ -39,7 +39,7 @@ describe("CommentReceiver", () => {
     const ws = FakeWebSocket.last!;
     ws.onopen?.();
     ws.onclose?.({ code: 1006 });
-    await expect(p).rejects.toThrow("WebSocket 切断 (1006)");
+    await expect(p).rejects.toThrow("WebSocket 切断（1006）");
   });
 
   it("壊れた JSON を受け取っても落ちない", async () => {
@@ -50,6 +50,6 @@ describe("CommentReceiver", () => {
     ws.onopen?.();
     ws.onmessage?.({ data: "not-json" });
     ws.onclose?.({ code: 1000 });
-    await expect(p).rejects.toThrow("WebSocket 切断 (1000)");
+    await expect(p).rejects.toThrow("WebSocket 切断（1000）");
   });
 });

@@ -328,6 +328,28 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 参加者が多いときに何人かをまとめた行。少し小さくし、1 行に収める（入りきらない分は隠す） */
+.nt-rank-group {
+  font-size: calc(var(--ranking-size) * 0.75);
+  gap: 0.9em;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.nt-rank-group .nt-rank-entry {
+  display: inline-flex;
+  gap: 0.3em;
+  min-width: 0;
+  /* 4 人で行を等分し、長い名前は … で切る */
+  flex: 0 1 calc((100% - 2.7em) / 4);
+}
+.nt-rank-entry > span:first-child {
+  flex: none;
+}
+/* 下位の人数だけの行 */
+.nt-rank-rest {
+  font-size: calc(var(--ranking-size) * 0.8);
+  opacity: 0.85;
+}
 /* 前回順位と比べた上がり下がり */
 .nt-rank .rank-change {
   display: inline-flex;

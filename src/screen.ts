@@ -476,7 +476,10 @@ export class Screen {
       this.hideIntroForRanking = false;
       this.renderSongCard();
     }
-    const items: HTMLElement[] = g.rankedUsers.map((u) => this.rankingItem(u));
+    // 1 人ずつの行、何人かをまとめた行、下位の人数だけの行（参加者が多いとき。src/core/game.ts の rankingSteps）
+    const items: HTMLElement[] = g.rankedSteps.map((step) =>
+      step.kind === "single" ? this.rankingItem(step.users[0]) : step.kind === "group" ? this.rankingGroupItem(step.users) : this.rankingRestItem(step.users),
+    );
     // 通しのランキングは、見出しを付けて曲のランキングと見分ける（Web 版で追加）
     if (g.rankingKind === "total" && (items.length > 0 || g.rankingInProgress)) {
       const head = document.createElement("div");
@@ -486,6 +489,34 @@ export class Screen {
     }
     this.rankingList.replaceChildren(...items);
     this.rankingList.scrollTop = 0;
+  }
+
+  /** 何人かを 1 行にまとめる（順位・点数・名前。長い名前は … で切り、1 行に収める） */
+  private rankingGroupItem(users: User[]): HTMLElement {
+    const g = this.game;
+    const div = document.createElement("div");
+    div.className = "nt-rank nt-rank-group nt-shadow";
+    for (const u of users) {
+      const entry = document.createElement("span");
+      entry.className = "nt-rank-entry";
+      const head = document.createElement("span");
+      head.textContent = `${g.displayRank(u) ?? ""}位 ${g.displayScore(u)}点`;
+      const name = document.createElement("span");
+      name.className = "nt-rank-name";
+      name.textContent = u.name;
+      if (u.premium === ChatSource.Broadcaster || u.highlighted) name.classList.add("nt-red");
+      entry.append(head, name);
+      div.append(entry);
+    }
+    return div;
+  }
+
+  /** 下位は名前を出さず、人数だけにする */
+  private rankingRestItem(users: User[]): HTMLElement {
+    const div = document.createElement("div");
+    div.className = "nt-rank nt-rank-rest nt-shadow";
+    div.textContent = `${this.game.displayRank(users[0]) ?? ""}位以下 ${users.length}人`;
+    return div;
   }
 
   private rankingItem(u: User): HTMLElement {

@@ -3,7 +3,7 @@
  * Windows 版との細かな一致は vbref.test.ts（参照用ハーネスの出力があるときだけ動く）で確かめている。
  */
 import { describe, expect, it } from "vitest";
-import { APP_TITLE, APP_VERSION, ChatSource, Game, Rating, type Player } from "../src/core/game";
+import { APP_TITLE, APP_VERSION, ChatSource, Game, Rating, rankingSteps, type Player, type User } from "../src/core/game";
 import { parseLrc, parseReplacementWords, wipeChars, type Lyrics } from "../src/core/lyrics";
 import { parseSize } from "../src/core/settings";
 import { formatTime, roundHalfEven, toHiragana, toLyricsWords } from "../src/core/text";
@@ -324,5 +324,47 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
     expect(game.commentsPerMinute).toBe(2);
     setTime(70000);
     expect(game.commentsPerMinute).toBe(1);
+  });
+
+  it("参加者が多いと、上位 10 人は 1 人ずつ、50 番目までは 4 人ずつ、その下は人数だけを出し、20 秒以内に終える", () => {
+    const { game, events, setTime, time } = setup();
+    const player = game.player as Player & { position: number };
+    game.play();
+    setTime(time() + 10000);
+    player.position = 10;
+    game.tick();
+    // 1000 人が、それぞれ違う点数になるように打つ（打った量で点数が変わる）
+    const words = ["hello", "hello worlds", "hello worlds abc123"];
+    for (let i = 0; i < 1000; i++) {
+      game.receiveComment({ no: i + 1, userId: `u${i}`, content: `@n${i}`, source: ChatSource.General });
+      game.receiveComment({ no: 2000 + i, userId: `u${i}`, content: words[i % 3], source: ChatSource.General });
+    }
+    const start = time();
+    game.stop();
+    let end = -1;
+    game.on("rankingEnd", () => (end = time()));
+    for (let i = 0; i < 300 && end < 0; i++) {
+      setTime(time() + 100);
+      game.tick();
+    }
+    expect(end - start).toBeLessThanOrEqual(21000);
+    const kinds = [...game.rankedSteps].reverse().map((s) => [s.kind, s.users.length]);
+    // 出した順（下位から）：人数だけの 1 行 → 4 人ずつ 10 行 → 1 人ずつ 10 行
+    expect(kinds[0]).toEqual(["rest", 950]);
+    expect(kinds.slice(1, 11).every(([k, n]) => k === "group" && n === 4)).toBe(true);
+    expect(kinds.slice(11).every(([k, n]) => k === "single" && n === 1)).toBe(true);
+    expect(kinds).toHaveLength(21);
+    expect(game.rankedUsers).toHaveLength(1000);
+    expect(game.rankedSteps[0].users[0].rank).toBe(1);
+    expect(events.filter((e) => e.startsWith("reveal"))).toHaveLength(21);
+  });
+
+  it("20 人までは、今までどおり 1 人ずつ 1 秒ごとに出す", () => {
+    const users = Array.from({ length: 20 }, (_, i) => ({ id: `u${i}` }) as unknown as User);
+    expect(rankingSteps(users).map((s) => [s.kind, s.delayMs])).toEqual(users.map(() => ["single", 1000]));
+    const many = Array.from({ length: 21 }, (_, i) => ({ id: `u${i}` }) as unknown as User);
+    const steps = rankingSteps(many);
+    expect(steps.map((s) => [s.kind, s.users.length])).toEqual([...Array(10).fill(["single", 1]), ["group", 4], ["group", 4], ["group", 3]]);
+    expect(steps.reduce((t, s) => t + s.delayMs, 0)).toBeLessThanOrEqual(20000);
   });
 });

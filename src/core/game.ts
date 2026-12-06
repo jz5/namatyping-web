@@ -171,6 +171,8 @@ export class Game {
   readonly recentLyrics: RecentLyric[] = [];
   /** 画面のランキングに出した人（1 人ずつ増える） */
   readonly rankedUsers: User[] = [];
+  /** 出したランキングの区切り（新しいものが先。画面はこれで 1 人ずつの行・まとめた行・省略の行を描く） */
+  readonly rankedSteps: RankingStep[] = [];
   /** 曲の採点結果（順位順の全員）。通しのランキングを出しても変わらない。採点結果のダイアログと公開に使う（Web 版で追加） */
   readonly songResults: User[] = [];
   readonly members = new Map<string, User>();
@@ -207,8 +209,7 @@ export class Game {
   private lyricTimerActive = false;
   private startAt = 0;
   private lyricKey = 0;
-  private rankingQueue: User[] = [];
-  private rankingSpanMs = 1000;
+  private rankingQueue: RankingStep[] = [];
   private nextRankingAt: number | null = null;
   private listeners = new Map<GameEvent, Set<() => void>>();
 
@@ -290,6 +291,7 @@ export class Game {
     this.startAt = this.now();
     this.truncateOldMessages(LIMITS.recentMessagesCount);
     this.rankedUsers.length = 0;
+    this.rankedSteps.length = 0;
     this.songResults.length = 0;
     this.rankingQueue = [];
     this.nextRankingAt = null;
@@ -587,7 +589,8 @@ export class Game {
     if (!lyrics) return;
     this.rankingKind = "song";
     this.rankedUsers.length = 0;
-    this.rankingQueue = [];
+    this.rankedSteps.length = 0;
+    const queue: User[] = [];
 
     const maxScore = this.maxScore();
 
@@ -612,11 +615,12 @@ export class Game {
       if (this.isExampleMode && m.premium === ChatSource.Broadcaster) continue;
       if (index > 0 && prevScore > m.normalizedScore) rank = index + 1;
       m.rank = rank;
-      this.rankingQueue.push(m);
+      queue.push(m);
       prevScore = m.normalizedScore;
       index++;
     }
-    this.songResults.splice(0, this.songResults.length, ...this.rankingQueue);
+    this.songResults.splice(0, this.songResults.length, ...queue);
+    this.rankingQueue = [];
     if (!display) {
       // 採点だけ（点数は通しの合計に入る）。曲も止める
       this.rankingQueue = [];
@@ -626,27 +630,19 @@ export class Game {
       this.emit("songScored");
       return;
     }
-    if (this.reverseRank) this.rankingQueue.reverse();
-
-    let spanSeconds = 1;
-    let durationSeconds = ordered.length * spanSeconds;
-    if (durationSeconds > LIMITS.durationSecondsLimitDisplayingRanking) {
-      durationSeconds = LIMITS.durationSecondsLimitDisplayingRanking;
-      spanSeconds = durationSeconds / ordered.length;
-    }
+    this.startRankingSteps(queue);
 
     // ランキングの間、曲の終わりの部分を流す
     const player = this.player;
     if (player?.hasAudio) {
-      let p = player.duration - (spanSeconds * ordered.length + 1);
+      const seconds = this.rankingQueue.reduce((t, step) => t + step.delayMs, 0) / 1000;
+      let p = player.duration - (seconds + 1);
       if (p < 0) p = 0;
       player.pause();
       player.seek(roundHalfEven(p));
       player.play();
     }
 
-    this.rankingSpanMs = spanSeconds * 1000;
-    this.nextRankingAt = this.now() + this.rankingSpanMs;
     this.emit("ranking");
     this.emit("songScored");
     this.emit("rankingStart");
@@ -678,10 +674,8 @@ export class Game {
     });
     this.rankingKind = "total";
     this.rankedUsers.length = 0;
-    this.rankingQueue = this.reverseRank ? [...ordered].reverse() : [...ordered];
-    const spanSeconds = Math.min(1, LIMITS.durationSecondsLimitDisplayingRanking / Math.max(1, ordered.length));
-    this.rankingSpanMs = spanSeconds * 1000;
-    this.nextRankingAt = this.now() + this.rankingSpanMs;
+    this.rankedSteps.length = 0;
+    this.startRankingSteps(ordered);
     this.emit("ranking");
     this.emit("rankingStart");
   }
@@ -692,6 +686,7 @@ export class Game {
     this.songsInTotal = 0;
     if (this.rankingKind === "total") {
       this.rankedUsers.length = 0;
+      this.rankedSteps.length = 0;
       this.rankingQueue = [];
       this.nextRankingAt = null;
       this.rankingKind = "song";
@@ -719,7 +714,14 @@ export class Game {
 
   /** これから出す人の数 */
   get rankingQueueLength(): number {
-    return this.rankingQueue.length;
+    return this.rankingQueue.reduce((n, step) => n + step.users.length, 0);
+  }
+
+  /** 上位から順に並べた参加者を、出す順の区切りにして、出し始める */
+  private startRankingSteps(ordered: User[]): void {
+    const steps = rankingSteps(ordered);
+    this.rankingQueue = this.reverseRank ? steps.reverse() : steps;
+    this.nextRankingAt = this.now() + (this.rankingQueue[0]?.delayMs ?? 1000);
   }
 
   /** ランキングを 1 人ずつ出している最中か */
@@ -731,9 +733,12 @@ export class Game {
     while (this.nextRankingAt !== null && this.now() >= this.nextRankingAt) {
       const next = this.rankingQueue.shift();
       if (next) {
-        this.rankedUsers.unshift(next);
-        this.nextRankingAt += this.rankingSpanMs;
-        this.lastRevealed = next;
+        // 区切りの中は上位が先。新しいものを先頭に置くので、下位から順に先頭へ入れる
+        for (const u of [...next.users].reverse()) this.rankedUsers.unshift(u);
+        this.rankedSteps.unshift(next);
+        this.nextRankingAt += this.rankingQueue[0]?.delayMs ?? next.delayMs;
+        // 1 位が入っていればその人（紙吹雪などの合図）。なければ区切りのいちばん上位
+        this.lastRevealed = next.users.find((u) => this.displayRank(u) === 1) ?? next.users[0];
         this.emit("ranking");
         this.emit("reveal");
       } else {
@@ -805,4 +810,44 @@ function compareNullable(a: number | null, b: number | null): number {
   if (a === null) return b === null ? 0 : -1;
   if (b === null) return 1;
   return a - b;
+}
+
+/**
+ * ランキングを出す区切り（Web 版で追加）。
+ * single は 1 人ずつ、group は何人かを 1 行にまとめ、rest は人数だけの 1 行（下位は名前を出さない）
+ */
+export interface RankingStep {
+  kind: "single" | "group" | "rest";
+  /** 上位が先 */
+  users: User[];
+  /** 前の区切りから、これを出すまでの時間（ミリ秒） */
+  delayMs: number;
+}
+
+/** 1 人ずつ出すのは、参加者がこの人数までのとき（1 人 1 秒で 20 秒） */
+export const RANKING_ALL_SINGLE = 20;
+/** 参加者が多いとき、1 人ずつ出す上位の人数 */
+export const RANKING_TOP_SINGLE = 10;
+/** 名前を出すのはこの順番まで。ここから下は人数だけ（画面に見えるのは 10 行ほどなので、それ以上出しても押し出されて見えない） */
+export const RANKING_NAMED = 50;
+/** まとめた行に入れる人数 */
+export const RANKING_GROUP_SIZE = 4;
+/** まとめた行を出す間隔（ミリ秒） */
+const RANKING_GROUP_DELAY_MS = 800;
+
+/**
+ * 上位から順に並べた参加者を、出す区切りにする（上位が先）。
+ * 20 人までは 1 人 1 秒。21 人からは、上位 10 人を 1 人 1 秒、50 番目までを 4 人ずつ 0.8 秒、
+ * 51 番目からは「51 位以下 ○ 人」の 1 行にまとめる。全体は 20 秒を超えない（10 + 10 × 0.8 + 0.5 = 18.5 秒）
+ */
+export function rankingSteps(ordered: readonly User[]): RankingStep[] {
+  if (ordered.length <= RANKING_ALL_SINGLE) return ordered.map((u) => ({ kind: "single", users: [u], delayMs: 1000 }));
+  const steps: RankingStep[] = ordered.slice(0, RANKING_TOP_SINGLE).map((u) => ({ kind: "single", users: [u], delayMs: 1000 }));
+  const named = ordered.slice(RANKING_TOP_SINGLE, RANKING_NAMED);
+  for (let i = 0; i < named.length; i += RANKING_GROUP_SIZE) {
+    steps.push({ kind: "group", users: named.slice(i, i + RANKING_GROUP_SIZE), delayMs: RANKING_GROUP_DELAY_MS });
+  }
+  const rest = ordered.slice(RANKING_NAMED);
+  if (rest.length > 0) steps.push({ kind: "rest", users: rest, delayMs: 500 });
+  return steps;
 }

@@ -261,7 +261,7 @@ async function connect(): Promise<void> {
       },
       onReconnecting: (attempt, max) => {
         if (receiver !== r) return;
-        reconnectingText = `再接続中… (${attempt}/${max})`;
+        reconnectingText = `再接続中…（${attempt}/${max}）`;
         game.setStatus(`接続が切れました。再接続しています（${attempt}/${max}）…`);
         renderButtons();
       },
