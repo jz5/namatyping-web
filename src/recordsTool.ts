@@ -8,7 +8,7 @@
  * 曲ごとの記録：曲ごとの点数の記録（src/records.ts）を見る。
  */
 import { applyIcons } from "./icons";
-import { DEMO_PROGRAM, groupByBroadcast, indexedDbPlays, parsePlaysFile, playsFile, toTsv, totals, type Broadcast, type PlayLog } from "./plays";
+import { DEMO_PROGRAM, groupByBroadcast, indexedDbPlays, parsePlaysFile, playsFile, sheetText, toTsv, totals, type Broadcast, type PlayLog } from "./plays";
 import { indexedDbRecords, type SongRecord } from "./records";
 import { stars } from "./core/songInfo";
 
@@ -256,7 +256,7 @@ $("save-csv").addEventListener("click", () => {
 });
 
 function csvCell(v: string | number | null): string {
-  const s = String(v ?? "");
+  const s = sheetText(v);
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 

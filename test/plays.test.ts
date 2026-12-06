@@ -2,7 +2,7 @@
  * 採点結果の控え（src/plays.ts）。配信ごとのまとめと、何曲かの合計
  */
 import { describe, expect, it } from "vitest";
-import { groupByBroadcast, parsePlaysFile, playFileName, playsFile, toTsv, totals, type PlayLog } from "../src/plays";
+import { groupByBroadcast, parsePlaysFile, playFileName, playsFile, sheetText, toTsv, totals, type PlayLog } from "../src/plays";
 
 function play(id: string, startedAt: string, programId: string, results: [string, string, number][]): PlayLog {
   return {
@@ -54,5 +54,10 @@ describe("採点結果の控え", () => {
 
   it("タブ区切りにする（タブと改行は空白に）", () => {
     expect(toTsv([["a\tb", 1, null], ["c\nd", 2, 3]])).toBe("a b\t1\t\r\nc d\t2\t3\r\n");
+  });
+
+  it("数式として動く名前は、先頭に ' を付けて文字のままにする（数値はそのまま）", () => {
+    expect(["=1+1", "+a", "-a", "@SUM(A1)", "\tx", "あ=1", -5].map(sheetText)).toEqual(["'=1+1", "'+a", "'-a", "'@SUM(A1)", "'\tx", "あ=1", "-5"]);
+    expect(toTsv([['=HYPERLINK("x")', 10]])).toBe(`'=HYPERLINK("x")\t10\r\n`);
   });
 });

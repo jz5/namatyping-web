@@ -149,7 +149,16 @@ export function totals(plays: PlayLog[]): TotalRow[] {
 
 /** 表をタブ区切りの文字にする（表計算ソフトに貼れる） */
 export function toTsv(rows: (string | number | null)[][]): string {
-  return rows.map((r) => r.map((v) => String(v ?? "").replace(/[\t\r\n]/g, " ")).join("\t")).join("\r\n") + "\r\n";
+  return rows.map((r) => r.map((v) => sheetText(v).replace(/[\t\r\n]/g, " ")).join("\t")).join("\r\n") + "\r\n";
+}
+
+/**
+ * 表計算ソフトに渡す文字。参加者の名前などが = + - @ で始まると数式として動くので、先頭に ' を付けて文字のままにする。
+ * 数値（点数など）はそのまま
+ */
+export function sheetText(v: string | number | null): string {
+  if (typeof v !== "string") return String(v ?? "");
+  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
 }
 
 // ---- 保存場所 ----
