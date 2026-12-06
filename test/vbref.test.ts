@@ -62,7 +62,8 @@ describe.skipIf(cases.length === 0)("Windows 版との突き合わせ", () => {
           });
         }
       }
-      expect(game.messages).toEqual(exp.Messages);
+      // Web 版は、コメントでないお知らせに「0: 」を付けない
+      expect(game.messages).toEqual((exp.Messages as string[]).map((m) => m.replace(/^0: /, "")));
       const users = [...game.members.values()].map((u) => ({
         Id: u.id,
         Name: u.name,

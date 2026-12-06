@@ -64,6 +64,10 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 | `src/broadcast.ts` | 配信用ウィンドウ | （Web 版で追加） |
 | `src/controlPanel.ts` | 操作パネル（画面の操作ボタンを横に常に出す） | （Web 版で追加） |
 | `src/icons.ts` | アイコン | Fugue Icons の代わり |
+| `src/balloon.ts` | ボタンの説明の吹き出し（title の代わり） | （Web 版で追加） |
+| `src/demo.ts` | デモ（デモの曲を作り、ダミーの参加者が打つ） | （Web 版で追加） |
+| `src/qr.ts` | 採点結果の URL の QR コード（qrcode-generator を使う） | （Web 版で追加） |
+| `src/fontPicker.ts`・`src/fontNames.ts` | フォントの選択。フォントファイルの name テーブルから日本語の名前を読む | （Web 版で追加） |
 | `src/results.ts`・`worker/results.ts` | 採点結果の公開ページと、その保存（KV、30 日で消える） | （Web 版で追加） |
 | `src/main.ts` | 操作画面 | ScreenWindow.xaml、ConsoleWindow.xaml、ScoringResultWindow.xaml、LyricWindow.xaml |
 | `src/replgen.ts` | 置換ファイルの生成 | ReplacementWordsGenerator.vb |
@@ -102,6 +106,23 @@ npm run gen:proto
 ```bash
 npm test
 ```
+
+| テスト | 確かめること |
+|---|---|
+| `test/core.test.ts` | 歌詞の解析・採点・ランキング |
+| `test/vbref.test.ts` | Windows 版との突き合わせ（下を参照） |
+| `test/results.test.ts` | 採点結果の公開（Worker） |
+| `test/resultsPage.test.ts` | 参加者が見る採点結果のページ |
+| `test/controlPanel.test.ts` | 操作パネル |
+| `test/screen.test.ts` | 配信用の画面・アイコン・フォントの指定 |
+| `test/balloon.test.ts` | ボタンの説明の吹き出し |
+| `test/demo.test.ts` | デモの曲の読み込みと、ダミーの参加者でランキングまで進むこと |
+| `test/player.test.ts` | 画面を別のウィンドウへ移すときに、再生位置を保つこと |
+| `test/files.test.ts` | 曲のファイルの読み込み元（再読み込みで編集後の内容を読む） |
+| `test/qr.test.ts` | QR コード |
+| `test/fontPicker.test.ts` | フォントの名前の読み取り（テスト用のフォントファイルを `test/fontData.ts` で作る）とフォントの選択 |
+
+画面まわりのテストは jsdom で動かします。GitHub Actions（`.github/workflows/test.yml`）でもテストとビルドを行えます。開発中は、Actions の画面から手で動かしたときだけ動きます（公開後に、プッシュのたびに動くようにする予定）。
 
 `test/vbref.test.ts` は Windows 版との突き合わせです。Windows 版の採点処理（MainViewModel.vb など）をそのまま .NET で動かすハーネスに同じコメントの並びを流し、歌詞の解析結果・ログ・得点・採点結果・順位が一致するかを確かめます。ハーネスの出力のある場所を `VBREF_DIR` で指定したときだけ動きます。
 

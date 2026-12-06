@@ -29,6 +29,8 @@ export default {
     const route = `${request.method} ${url.pathname}`;
 
     // 採点結果の公開
+    // デモの見本のページ。結果はブラウザの中にあり、サーバーには読みに来ない（src/demo.ts）
+    if (route === "GET /play/r/demo") return results.page(request, env);
     const resultsMatch = /^\/play\/(?:api\/results|r)\/([^/]+)$/.exec(url.pathname);
     if (resultsMatch && !results.RESULT_ID.test(resultsMatch[1])) return text(404, "Not Found");
     if (route === "POST /play/api/results") return results.publish(request, env);

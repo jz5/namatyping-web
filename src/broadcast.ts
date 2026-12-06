@@ -24,6 +24,29 @@ declare global {
 
 export const pipSupported = () => "documentPictureInPicture" in window;
 
+/** 配信用ウィンドウで開くページ（public/play/screen.html） */
+const SCREEN_PAGE = "/play/screen.html";
+
+/** 開いたウィンドウでページを読み終えるのを待つ（開いた直後はまだ about:blank） */
+function loaded(win: Window, timeoutMs = 10000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const check = () => {
+      let ready = false;
+      try {
+        ready = win.location.href !== "about:blank" && win.document.readyState === "complete";
+      } catch {
+        // 読み込みの途中は触れないことがある
+      }
+      if (ready) resolve();
+      else if (win.closed) reject(new Error("配信用ウィンドウが閉じられました"));
+      else if (Date.now() - start > timeoutMs) reject(new Error("配信用ウィンドウを開けませんでした"));
+      else setTimeout(check, 30);
+    };
+    check();
+  });
+}
+
 export class BroadcastWindow {
   private win: Window | null = null;
   private kind: BroadcastKind = "popup";
@@ -61,16 +84,25 @@ export class BroadcastWindow {
     if (kind === "pip") {
       win = await window.documentPictureInPicture!.requestWindow({ width, height });
     } else {
-      win = window.open("", "namatyping-screen", `popup,width=${width},height=${height}`);
+      // 空のウィンドウ（about:blank）ではなく、このサイトのページを開く。アドレス欄に about:blank と出ないように
+      win = window.open(SCREEN_PAGE, "namatyping-screen", `popup,width=${width},height=${height}`);
       if (!win) throw new Error("ウィンドウを開けませんでした。ポップアップのブロックを解除してください");
+      try {
+        await loaded(win);
+      } catch (e) {
+        win.close();
+        throw e;
+      }
     }
     this.win = win;
     this.kind = kind;
 
     const doc = win.document;
-    doc.title = title || "ニコ生タイピング";
     doc.documentElement.lang = "ja";
-    doc.head.replaceChildren(...copyStyles());
+    // screen.html の favicon などは残し、スタイルを足す
+    doc.head.replaceChildren(...doc.head.querySelectorAll('meta, link[rel~="icon"]'), ...copyStyles());
+    // head を入れ替えたあとで付ける（先に付けると <title> ごと消え、ウィンドウの名前が about:blank や URL になる）
+    doc.title = title || "ニコ生タイピング";
     doc.body.replaceChildren();
     Object.assign(doc.body.style, { margin: "0", background: "#000", overflow: "hidden" });
     const container = doc.createElement("div");
@@ -79,7 +111,11 @@ export class BroadcastWindow {
     this.mount(container);
     this.fit();
 
-    win.addEventListener("pagehide", () => this.returnHome());
+    // 閉じたのが今のウィンドウのときだけ戻す（配信用ウィンドウから最前面へ切り替えると、
+    // 閉じた古いウィンドウの pagehide が、新しいウィンドウを開いたあとで届く）
+    win.addEventListener("pagehide", () => {
+      if (this.win === win) this.returnHome();
+    });
     // pagehide が来ない場合に備えて、閉じたかを見張る
     clearInterval(this.closedTimer);
     this.closedTimer = window.setInterval(() => {

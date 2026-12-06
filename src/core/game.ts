@@ -195,8 +195,27 @@ export class Game {
   }
 
   updateSettings(patch: Partial<Settings>): void {
+    const lineCount = this.settings.recentLyricLineCount;
     Object.assign(this.settings, patch);
     this.emit("settings");
+    if (this.settings.recentLyricLineCount !== lineCount) this.applyLineCount();
+  }
+
+  /**
+   * 歌詞の行数を変えたら、次の行を待たずにすぐ合わせる（Web 版で追加。Windows 版は次の行が出たときに減らす）。
+   * 減らしたら古い行から消し、増やしたら出し終えた行をさかのぼって足す。
+   */
+  private applyLineCount(): void {
+    const count = this.settings.recentLyricLineCount;
+    const lines = this.lyrics?.lines;
+    if (!this.playing || !lines || this.recentLyrics.length === 0) return;
+    while (this.recentLyrics.length > count) this.recentLyrics.shift();
+    let index = lines.indexOf(this.recentLyrics[0].line) - 1;
+    while (this.recentLyrics.length < count && index >= 0) {
+      const line = lines[index--];
+      this.recentLyrics.unshift({ key: ++this.lyricKey, line, wipe: this.lyrics!.wipeEnabled && line.text !== "" });
+    }
+    this.emit("lyrics");
   }
 
   setConnected(v: boolean): void {
@@ -519,6 +538,11 @@ export class Game {
     this.emit("ranking");
   }
 
+  /** ランキングを 1 人ずつ出している最中か */
+  get rankingInProgress(): boolean {
+    return this.nextRankingAt !== null;
+  }
+
   private rankingTick(): void {
     while (this.nextRankingAt !== null && this.now() >= this.nextRankingAt) {
       const next = this.rankingQueue.shift();
@@ -544,7 +568,8 @@ export class Game {
       (kind === MessageKind.Other && this.showOtherMessages) ||
       (kind === MessageKind.NameEntry && s.showNameEntryMessages)
     ) {
-      this.messages.push(`${no}: ${message}`);
+      // コメントでないお知らせ（番号 0。アプリ名とバージョンなど）は、番号を付けない（Web 版で変更。Windows 版は「0: 」を付ける）
+      this.messages.push(no === 0 ? message : `${no}: ${message}`);
       this.emit("messages");
     }
   }
@@ -564,7 +589,7 @@ export class Game {
   /** 直近 7 件のログにバージョン情報がなければ追加する */
   showVersionInformation(): void {
     const info = `${APP_TITLE} ${APP_VERSION}`;
-    if (this.messages.slice(-7).includes(`0: ${info}`)) return;
+    if (this.messages.slice(-7).includes(info)) return;
     this.addMessage(0, info, MessageKind.None);
   }
 

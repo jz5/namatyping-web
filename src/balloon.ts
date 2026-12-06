@@ -1,0 +1,124 @@
+/**
+ * ボタンの説明のバルーン（Web 版で追加）
+ *
+ * ブラウザの title のツールチップは出るまで遅く、文字も小さくてわかりにくいので、代わりに吹き出しで説明する。
+ * title は、マウスを乗せたとき（またはキーボードで選んだとき）に data-tip へ移し、ブラウザのツールチップを出さない。
+ * 読み上げには aria-description で残す。
+ * 「置換ファイル生成：歌詞ファイルから…」のように全角コロンがあれば、前を見出し・後ろを説明として出す。
+ *
+ * 配信用の画面（#screen-home の中）は、配信用ウィンドウへ移ると吹き出しを出せないので、title のままにする。
+ */
+
+const SHOW_DELAY_MS = 250;
+const MARGIN = 8;
+const SKIP = "#screen-home, .nt-screen";
+
+export interface BalloonText {
+  heading: string;
+  body: string;
+}
+
+/** 説明を見出しと本文に分ける */
+export function splitTip(tip: string): BalloonText {
+  const i = tip.indexOf("：");
+  return i > 0 ? { heading: tip.slice(0, i), body: tip.slice(i + 1) } : { heading: "", body: tip };
+}
+
+/** 吹き出しの位置。下に入らなければ上に出す。左右は画面の中に収める */
+export function placeBalloon(
+  target: { left: number; top: number; right: number; bottom: number },
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { left: number; top: number; above: boolean; arrowX: number } {
+  const center = (target.left + target.right) / 2;
+  const left = Math.min(Math.max(center - size.width / 2, MARGIN), Math.max(MARGIN, viewport.width - size.width - MARGIN));
+  const below = target.bottom + MARGIN;
+  const above = below + size.height > viewport.height - MARGIN && target.top - MARGIN - size.height >= MARGIN;
+  return { left, top: above ? target.top - MARGIN - size.height : below, above, arrowX: center - left };
+}
+
+/** 説明を変える（状態で説明が変わるボタン用） */
+export function setTip(el: HTMLElement, tip: string): void {
+  el.removeAttribute("title");
+  el.dataset.tip = tip;
+  if (el.getAttribute("aria-label") !== tip) el.setAttribute("aria-description", tip);
+}
+
+export function installBalloons(doc: Document = document): void {
+  const balloon = doc.createElement("div");
+  balloon.className = "balloon";
+  balloon.setAttribute("role", "tooltip");
+  balloon.hidden = true;
+  const heading = doc.createElement("b");
+  const body = doc.createElement("span");
+  balloon.append(heading, body);
+
+  let target: HTMLElement | null = null;
+  let timer: number | undefined;
+
+  /** 説明のある要素を探し、title を data-tip へ移す */
+  function find(node: EventTarget | null): HTMLElement | null {
+    if (!(node instanceof Element)) return null;
+    const el = node.closest<HTMLElement>("[title], [data-tip]");
+    if (!el || el.closest(SKIP)) return null;
+    if (el.title) {
+      el.dataset.tip = el.title;
+      if (el.getAttribute("aria-label") !== el.title) el.setAttribute("aria-description", el.title);
+      el.removeAttribute("title");
+    }
+    return el.dataset.tip ? el : null;
+  }
+
+  function show(el: HTMLElement): void {
+    const text = splitTip(el.dataset.tip ?? "");
+    heading.textContent = text.heading;
+    heading.hidden = text.heading === "";
+    body.textContent = text.body;
+    // モーダルのダイアログの中は、ダイアログの中に置かないと隠れてしまう
+    const host = el.closest("dialog[open]") ?? doc.body;
+    if (balloon.parentElement !== host) host.append(balloon);
+    balloon.hidden = false;
+    const view = doc.defaultView!;
+    const pos = placeBalloon(
+      el.getBoundingClientRect(),
+      { width: balloon.offsetWidth, height: balloon.offsetHeight },
+      { width: view.innerWidth, height: view.innerHeight },
+    );
+    balloon.style.left = `${pos.left}px`;
+    balloon.style.top = `${pos.top}px`;
+    balloon.style.setProperty("--arrow-x", `${pos.arrowX}px`);
+    balloon.classList.toggle("above", pos.above);
+  }
+
+  function hide(): void {
+    clearTimeout(timer);
+    target = null;
+    balloon.hidden = true;
+  }
+
+  doc.addEventListener("pointerover", (e) => {
+    if (e.pointerType === "touch") return;
+    const el = find(e.target);
+    if (el === target) return;
+    hide();
+    if (!el) return;
+    target = el;
+    timer = window.setTimeout(() => show(el), SHOW_DELAY_MS);
+  });
+  doc.addEventListener("pointerout", (e) => {
+    if (target && !(e.relatedTarget instanceof Node && target.contains(e.relatedTarget))) hide();
+  });
+  doc.addEventListener("focusin", (e) => {
+    const el = find(e.target);
+    if (!el || !el.matches(":focus-visible")) return;
+    hide();
+    target = el;
+    show(el);
+  });
+  doc.addEventListener("focusout", hide);
+  doc.addEventListener("pointerdown", hide);
+  doc.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide();
+  });
+  doc.addEventListener("scroll", hide, true);
+}

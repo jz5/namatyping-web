@@ -3,7 +3,7 @@
  * Windows 版との細かな一致は vbref.test.ts（参照用ハーネスの出力があるときだけ動く）で確かめている。
  */
 import { describe, expect, it } from "vitest";
-import { ChatSource, Game, Rating, type Player } from "../src/core/game";
+import { APP_TITLE, APP_VERSION, ChatSource, Game, Rating, type Player } from "../src/core/game";
 import { parseLrc, parseReplacementWords, wipeChars, type Lyrics } from "../src/core/lyrics";
 import { parseSize } from "../src/core/settings";
 import { formatTime, roundHalfEven, toHiragana, toLyricsWords } from "../src/core/text";
@@ -99,6 +99,35 @@ describe("採点とランキング", () => {
     // 再生中は名前の登録コメントも採点にかけられる（Windows 版と同じ。一致しないので None）
     expect(user.scoringResults.map((r) => r.rating)).toEqual([Rating.None, Rating.Great, Rating.Great, Rating.Great, Rating.Good]);
     expect(game.messages).toContain("3: Good! あい かたかな");
+  });
+
+  it("コメントでないお知らせ（アプリ名とバージョン）には番号を付けない（Web 版で変更）", () => {
+    const { game } = setup();
+    game.showVersionInformation();
+    game.showVersionInformation(); // 続けては出さない
+    expect(game.messages).toEqual([`${APP_TITLE} ${APP_VERSION}`]);
+    game.receiveComment({ no: 5, userId: "a", content: "@たろう", source: ChatSource.General });
+    expect(game.messages.at(-1)).toMatch(/^5: /);
+  });
+
+  it("歌詞の行数を変えると、次の行を待たずに合わせる（Web 版で追加）", () => {
+    const { game, player } = setup();
+    game.play();
+    player.position = 3.5;
+    game.tick();
+    const words = () => game.recentLyrics.map((l) => l.line.words[0]);
+    expect(words()).toEqual(["HELLO", "カタカナ"]);
+    let lyricsEvents = 0;
+    game.on("lyrics", () => lyricsEvents++);
+    game.updateSettings({ recentLyricLineCount: 1 });
+    expect(words()).toEqual(["カタカナ"]);
+    // 増やすと、出し終えた行をさかのぼって足す（まだ出ていない行は足さない）
+    game.updateSettings({ recentLyricLineCount: 3 });
+    expect(words()).toEqual(["HELLO", "カタカナ"]);
+    expect(lyricsEvents).toBe(2);
+    // 行数以外の設定では変えない
+    game.updateSettings({ lyricFontSize: 30 });
+    expect(lyricsEvents).toBe(2);
   });
 
   it("飛ばした単語と外れたコメントに、歌詞の場所を記録する（Web 版で追加）", () => {

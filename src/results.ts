@@ -78,15 +78,39 @@ function showDetail(entry: Entry, row: HTMLTableRowElement): void {
   $("detail-section").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-async function main(): Promise<void> {
-  const id = location.pathname.split("/").pop() ?? "";
+/** デモの見本（/play/r/demo）。結果はサーバーではなく、このブラウザに置いたものを読む（src/demo.ts） */
+const DEMO_ID = "demo";
+const DEMO_RESULTS_KEY = "namatyping.demo-results";
+
+async function load(id: string): Promise<Results | string> {
+  if (id === DEMO_ID) {
+    try {
+      const saved = localStorage.getItem(DEMO_RESULTS_KEY);
+      if (saved) return JSON.parse(saved) as Results;
+    } catch {
+      // 読めなければ下の案内を出す
+    }
+    return "デモの採点結果がありません。ニコ生タイピングの「デモ」を最後まで進め、「採点結果」から開いてください。";
+  }
   const res = await fetch(`/play/api/results/${encodeURIComponent(id)}`).catch(() => null);
   if (!res || !res.ok) {
     const body = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {};
-    $("message").textContent = body.error ?? "採点結果を読み込めませんでした。";
+    return body.error ?? "採点結果を読み込めませんでした。";
+  }
+  return (await res.json()) as Results;
+}
+
+async function main(): Promise<void> {
+  const id = location.pathname.split("/").pop() ?? "";
+  const data = await load(id);
+  if (typeof data === "string") {
+    $("message").textContent = data;
     return;
   }
-  const data = (await res.json()) as Results;
+  if (id === DEMO_ID) {
+    $("demo-banner").hidden = false;
+    $("expiry-note").hidden = true;
+  }
   document.title = `${data.title} の採点結果 - ニコ生タイピング`;
   $("title").textContent = data.title ? `♪ ${data.title}` : "採点結果";
   $("meta").textContent = `${formatDate(data.playedAt)}・参加 ${data.ranking.length} 人`;

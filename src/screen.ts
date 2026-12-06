@@ -9,9 +9,10 @@
  */
 import { ChatSource, type Game, type RecentLyric, type User } from "./core/game";
 import { wipeChars, type WipeChar } from "./core/lyrics";
-import { LIMITS } from "./core/settings";
+import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, normalizeColor } from "./core/settings";
 import { formatTime } from "./core/text";
 import { icon, type IconName } from "./icons";
+import { qrSvg } from "./qr";
 
 const FONT_FAMILY = `"Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif`;
 
@@ -33,6 +34,8 @@ export class Screen {
   private readonly messagesList: HTMLDivElement;
   private readonly messagesArea: HTMLDivElement;
   private readonly disconnected: HTMLDivElement;
+  /** 公開した採点結果の QR コード（Web 版で追加） */
+  private readonly qr: HTMLDivElement;
   private readonly bottom: HTMLDivElement;
   private readonly bottomRect: HTMLDivElement;
   private readonly timeBox: HTMLDivElement;
@@ -67,8 +70,10 @@ export class Screen {
     this.media = el("div", "nt-media", this.root);
     this.image = el("img", "nt-image", this.media);
     this.image.alt = "";
+    this.image.hidden = true; // 画像を読み込むまで出さない（src のない img は、壊れた画像の印が出ることがある）
     this.video = el("video", "nt-video", this.media);
     this.video.playsInline = true;
+    this.video.hidden = true; // 動画の曲を読み込むまで出さない（MediaPlayer.load で出す）
     this.chroma = el("div", "nt-chroma", this.root);
     const view = el("div", "nt-view", this.root);
     this.grid = el("div", "nt-grid", view);
@@ -80,7 +85,7 @@ export class Screen {
     this.disconnected.innerHTML = `${WARNING_SVG}<span class="nt-shadow">未接続</span>`;
     const msgBar = el("div", "nt-toolbar", this.messagesArea);
     msgBar.append(
-      this.button("trash", "ログを消す", () => game.clearMessages(), "nt-gap"),
+      this.button("trash", "ログを消す", () => game.clearMessages()),
       this.toggle("nameCard", "名前設定のメッセージを表示", "showNameEntryMessages"),
       this.toggle("star", "採点のメッセージを表示", "showPointMessages"),
       this.toggle("comment", "コメントを表示", "showFilteredMessages"),
@@ -95,7 +100,7 @@ export class Screen {
     // 下：歌詞・ランキング
     this.bottom = el("div", "nt-bottom", this.grid);
     this.bottomRect = el("div", "nt-bottom-rect", this.bottom);
-    this.timeBox = el("div", "nt-time", this.bottom);
+    this.timeBox = el("div", "nt-time nt-shadow", this.bottom);
 
     this.lyricsGrid = el("div", "nt-area nt-lyrics-grid", this.bottom);
     this.lyricsList = el("div", "nt-lyrics", this.lyricsGrid);
@@ -113,6 +118,9 @@ export class Screen {
     this.rankingList = el("div", "nt-scroll nt-ranking", this.rankingGrid);
     const rankBar = el("div", "nt-toolbar", this.rankingGrid);
     rankBar.append(this.fontButton("rankingFontSize", 1), this.fontButton("rankingFontSize", -1));
+
+    this.qr = el("div", "nt-qr", view);
+    this.qr.hidden = true;
 
     game.on("messages", () => this.renderMessages());
     game.on("lyrics", () => this.renderLyrics());
@@ -138,6 +146,32 @@ export class Screen {
   /** いま画面を表示しているウィンドウ */
   get window(): Window {
     return this.hostWindow;
+  }
+
+  /** 公開した採点結果の URL を、QR コードで画面の右下に出す。null で消す */
+  setResultsQr(url: string | null): void {
+    const doc = this.root.ownerDocument;
+    this.qr.hidden = url === null;
+    if (url === null) {
+      this.qr.replaceChildren();
+      return;
+    }
+    const caption = doc.createElement("div");
+    caption.className = "nt-qr-caption";
+    caption.textContent = "採点結果";
+    // URL はホスト名とパスの 2 行に分ける（途中で折り返さないように）
+    const u = new URL(url);
+    const lines = [u.host, u.pathname].map((t) => {
+      const line = doc.createElement("div");
+      line.className = "nt-qr-url";
+      line.textContent = t;
+      return line;
+    });
+    this.qr.replaceChildren(qrSvg(url, doc), caption, ...lines);
+  }
+
+  get resultsQrShown(): boolean {
+    return !this.qr.hidden;
   }
 
   /** 背景画像（動画がない曲で表示する） */
@@ -189,6 +223,13 @@ export class Screen {
     this.root.style.setProperty("--message-font", fontFamily(s.messageFontFamily));
     this.root.style.setProperty("--lyric-font", fontFamily(s.lyricFontFamily));
     this.root.style.setProperty("--ranking-font", fontFamily(s.rankingFontFamily));
+    this.root.style.setProperty("--time-font", fontFamily(s.timeFontFamily));
+    this.root.style.setProperty("--title-font", fontFamily(s.titleFontFamily));
+    // messageColor → --message-color、lyricSungColor → --lyric-sung-color
+    for (const k of COLOR_KEYS) {
+      const name = k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+      this.root.style.setProperty(`--${name}`, normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k]);
+    }
     this.bottomRect.style.opacity = String(s.bottomGridOpacity);
     this.bottomRect.hidden = s.separateMedia;
     this.timeBox.hidden = !s.showTimeOnLyricsGrid;

@@ -31,6 +31,16 @@ export interface Settings {
   messageFontFamily: string;
   lyricFontFamily: string;
   rankingFontFamily: string;
+  timeFontFamily: string;
+  titleFontFamily: string;
+  /** 文字の色（#rrggbb。Web 版で追加） */
+  messageColor: string;
+  lyricColor: string;
+  /** 歌い終えた（ワイプした）部分の歌詞の色 */
+  lyricSungColor: string;
+  rankingColor: string;
+  timeColor: string;
+  titleColor: string;
   /** 画面の操作ボタンを、画面の上（マウスを乗せたとき）ではなく横のパネルに出す（Web 版で追加） */
   showControlPanel: boolean;
 }
@@ -60,7 +70,24 @@ export const DEFAULT_SETTINGS: Settings = {
   messageFontFamily: "",
   lyricFontFamily: "",
   rankingFontFamily: "",
+  timeFontFamily: "",
+  titleFontFamily: "",
+  messageColor: "#ffffff",
+  lyricColor: "#ffffff",
+  lyricSungColor: "#ffa500",
+  rankingColor: "#ffffff",
+  timeColor: "#ffffff",
+  titleColor: "#ffffff",
 };
+
+/** 文字の色の設定と、その名前（設定の画面・テスト用） */
+export const COLOR_KEYS = ["messageColor", "lyricColor", "lyricSungColor", "rankingColor", "timeColor", "titleColor"] as const;
+export type ColorKey = (typeof COLOR_KEYS)[number];
+
+/** #rrggbb なら小文字にして返す。そうでなければ null */
+export function normalizeColor(v: string): string | null {
+  return /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null;
+}
 
 export const LIMITS = {
   /** 開始時に残すログの件数 */
@@ -91,6 +118,7 @@ export function loadSettings(): Settings {
     for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
       if (typeof saved[k] === typeof DEFAULT_SETTINGS[k]) (s as Record<string, unknown>)[k] = saved[k];
     }
+    for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
     return s;
   } catch {
     return { ...DEFAULT_SETTINGS };

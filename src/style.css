@@ -70,15 +70,19 @@ body.dragging::after {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 32px; /* ボタンと同じ高さにして、縦の中心をそろえる */
   margin-right: 4px;
   font-size: 15px;
   font-weight: 700;
+  line-height: 1;
   white-space: nowrap;
 }
 .brand .icon {
   width: 24px;
   height: 24px;
   color: var(--accent);
+  /* キーボードの絵は下寄りに描いてあるので、少し上げて見た目の中心を文字にそろえる */
+  translate: 0 -1px;
 }
 .account {
   margin-left: auto;
@@ -188,9 +192,24 @@ main#stage {
   overflow: auto;
   background: var(--ground);
 }
+#screen-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  max-width: 100%;
+}
 #screen-home {
   display: flex;
   flex: none;
+}
+#stage-note {
+  /* 幅は画面に合わせる（説明の長さで列を広げない） */
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 #popped {
   display: none;
@@ -230,11 +249,6 @@ main#stage {
   font-size: 1rem;
   margin: 0;
 }
-#control-panel header p {
-  margin: 2px 0 0;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
 #control-panel section {
   display: flex;
   flex-direction: column;
@@ -254,15 +268,13 @@ main#stage {
   gap: 4px;
 }
 .cp-label {
-  width: 2.8em;
+  flex: none;
+  width: 3.2em;
 }
 .cp-value {
   min-width: 2em;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-.cp-end {
-  margin-left: auto;
 }
 
 #controls {
@@ -336,13 +348,188 @@ dialog .buttons {
   align-items: center;
   gap: 6px;
 }
-.fonts {
+/* ---- 設定のタブ ---- */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.tabs [role="tab"] {
+  padding: 6px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+  margin-bottom: -1px;
+}
+.tabs [role="tab"]:hover {
+  color: var(--text);
+}
+.tabs [role="tab"][aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+/* タブを切り替えても、ダイアログの大きさが変わらないように重ねる */
+.tab-panels {
+  display: grid;
+  width: min(500px, 82vw);
+}
+.tab-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.tab-panel[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+/* 文字のフォントと色 */
+.text-table {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 0;
+}
+.text-table .th {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.text-table .note {
+  color: var(--muted);
+  font-size: 0.9em;
+  padding-left: 4px;
+}
+.text-table input[type="color"] {
+  width: 40px;
+  height: 30px;
+  padding: 2px;
+}
+
+/* ---- フォントの選択（src/fontPicker.ts） ---- */
+.font-picker {
+  min-width: 0;
+}
+.fp-trigger {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  justify-content: space-between;
+  text-align: left;
+}
+.fp-trigger-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1rem;
+}
+.fp-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.fp-trigger[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+.fp-panel {
+  margin-top: 4px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 4px 12px 8px;
+  background: var(--bar);
+  overflow: hidden;
 }
-.fonts .field.row > input {
-  flex: 1;
+.fp-panel[hidden] {
+  display: none;
+}
+.fp-search {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.fp-search:focus {
+  outline: none;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.fp-list {
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fp-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 10px;
+  background: var(--ground);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.fp-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  padding: 6px 10px 6px 28px;
+  cursor: pointer;
+  /* フォントが多いときに、見えていない項目の描画を後回しにする */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+  position: relative;
+}
+.fp-option.fp-active {
+  background: var(--hover);
+}
+.fp-option[aria-selected="true"]::before {
+  content: "✓";
+  position: absolute;
+  left: 10px;
+  top: 6px;
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.fp-option-name {
+  font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-option-en {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.fp-option-sample {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.fp-empty {
+  padding: 12px 10px;
+  color: var(--muted);
+}
+.fp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+}
+.fp-status {
+  color: var(--muted);
 }
 .field small {
   color: var(--muted);
@@ -356,6 +543,11 @@ dialog .buttons {
   text-align: left;
 }
 
+.dialog-lead {
+  margin: 0 0 8px;
+  max-width: 30em;
+  line-height: 1.6;
+}
 .publish {
   display: flex;
   flex-wrap: wrap;
@@ -439,4 +631,47 @@ tr.rating-skip td:nth-child(2) {
 }
 .field.row > label {
   white-space: nowrap;
+}
+
+/* ---- ボタンの説明の吹き出し（src/balloon.ts） ---- */
+.balloon {
+  position: fixed;
+  z-index: 1000;
+  max-width: 300px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: light-dark(#1f2328, #f3f4f6);
+  color: light-dark(#fff, #16181b);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+  /* ダイアログの中に置いたときにダイアログの文字の設定を受けないように */
+  text-align: left;
+  font-weight: 400;
+}
+.balloon[hidden] {
+  display: none;
+}
+.balloon b {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: 700;
+}
+/* 吹き出しの三角 */
+.balloon::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--arrow-x, 50%) - 6px);
+  top: -6px;
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom-color: light-dark(#1f2328, #f3f4f6);
+}
+.balloon.above::before {
+  top: auto;
+  bottom: -6px;
+  border: 6px solid transparent;
+  border-bottom: 0;
+  border-top-color: light-dark(#1f2328, #f3f4f6);
 }

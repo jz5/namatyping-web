@@ -6,7 +6,15 @@
  * パネルを出している間は、画面の上のボタンを出さない（Screen の nt-no-toolbars）。
  */
 import type { Game } from "./core/game";
-import { LIMITS } from "./core/settings";
+import { LIMITS, type Settings } from "./core/settings";
+import { icon, type IconName } from "./icons";
+
+/** 画面の大きさの候補（設定ダイアログの候補と同じ） */
+export const SIZE_PRESETS: readonly (readonly [number, number])[] = [
+  [800, 450],
+  [1280, 720],
+  [640, 480],
+];
 
 type FontKey = "messageFontSize" | "lyricFontSize" | "rankingFontSize";
 type ToggleKey = "showNameEntryMessages" | "showPointMessages" | "showFilteredMessages";
@@ -15,6 +23,8 @@ export class ControlPanel {
   private readonly toggles: { key: ToggleKey; el: HTMLButtonElement }[] = [];
   private readonly fonts: { key: FontKey; value: HTMLElement; down: HTMLButtonElement; up: HTMLButtonElement }[] = [];
   private readonly lineCount = document.createElement("select");
+  private readonly size = document.createElement("select");
+  private readonly stretch = document.createElement("select");
 
   constructor(
     private readonly game: Game,
@@ -22,7 +32,7 @@ export class ControlPanel {
   ) {
     root.replaceChildren();
     root.append(
-      heading("画面の操作", "このパネルは配信に映りません"),
+      heading("画面の操作"),
       this.section(
         "ログ",
         row(
@@ -30,10 +40,12 @@ export class ControlPanel {
           this.toggle("採点", "採点のメッセージを表示", "showPointMessages"),
           this.toggle("コメント", "表示するコメントを表示", "showFilteredMessages"),
         ),
-        this.fontRow("messageFontSize", "ログ", button("消す", "ログを消す", () => game.clearMessages())),
+        this.fontRow("messageFontSize", "ログ"),
+        row(textIconButton("trash", "ログを消す", () => game.clearMessages())),
       ),
       this.section("歌詞", this.fontRow("lyricFontSize", "歌詞"), this.lineRow()),
       this.section("ランキング", this.fontRow("rankingFontSize", "ランキング")),
+      this.section("表示", this.sizeRow(), this.stretchRow()),
     );
     game.on("settings", () => this.render());
     this.render();
@@ -49,6 +61,39 @@ export class ControlPanel {
       f.up.disabled = !this.game.canChangeFontSize(f.key, 1);
     }
     this.lineCount.value = String(s.recentLyricLineCount);
+    this.renderSize(s);
+    this.stretch.value = s.mediaStretch;
+  }
+
+  /** 候補にない大きさ（設定ダイアログで入れたもの）も、選んだ状態で出す */
+  private renderSize(s: Settings): void {
+    const value = `${s.windowWidth}x${s.windowHeight}`;
+    const presets = SIZE_PRESETS.map(([w, h]) => `${w}x${h}`);
+    const custom = presets.includes(value) ? [] : [value];
+    const options = [...presets, ...custom];
+    if ([...this.size.options].map((o) => o.value).join() !== options.join()) {
+      this.size.replaceChildren(...options.map((v) => new Option(v.replace("x", "×"), v)));
+    }
+    this.size.value = value;
+  }
+
+  private sizeRow(): HTMLElement {
+    const sel = this.size;
+    sel.title = "画面の大きさ（幅×高さ）。ほかの大きさは設定で入れられます";
+    sel.addEventListener("change", () => {
+      const [width, height] = sel.value.split("x").map(Number);
+      this.game.updateSettings({ windowWidth: width, windowHeight: height });
+    });
+    return labeled("大きさ", sel);
+  }
+
+  private stretchRow(): HTMLElement {
+    const sel = this.stretch;
+    sel.title = "曲の画像・動画の表示方法";
+    sel.add(new Option("縦横比を保つ", "uniform"));
+    sel.add(new Option("引き伸ばす", "fill"));
+    sel.addEventListener("change", () => this.game.updateSettings({ mediaStretch: sel.value as Settings["mediaStretch"] }));
+    return labeled("背景", sel);
   }
 
   private section(title: string, ...children: HTMLElement[]): HTMLElement {
@@ -65,7 +110,7 @@ export class ControlPanel {
     return b;
   }
 
-  private fontRow(key: FontKey, what: string, extra?: HTMLElement): HTMLElement {
+  private fontRow(key: FontKey, what: string): HTMLElement {
     const down = button("−", `${what}の文字を小さく`, () => this.game.changeFontSize(key, -1));
     const up = button("＋", `${what}の文字を大きく`, () => this.game.changeFontSize(key, 1));
     const value = document.createElement("output");
@@ -75,12 +120,7 @@ export class ControlPanel {
     const label = document.createElement("span");
     label.className = "cp-label";
     label.textContent = "文字";
-    const r = row(label, down, value, up);
-    if (extra) {
-      extra.classList.add("cp-end");
-      r.append(extra);
-    }
-    return r;
+    return row(label, down, value, up);
   }
 
   private lineRow(): HTMLElement {
@@ -88,23 +128,25 @@ export class ControlPanel {
     sel.title = "歌詞を表示する行数";
     for (let i = 1; i <= LIMITS.maxRecentLyricLineCount; i++) sel.add(new Option(`${i} 行`, String(i)));
     sel.addEventListener("change", () => this.game.updateSettings({ recentLyricLineCount: Number(sel.value) }));
-    const label = document.createElement("label");
-    label.className = "cp-row";
-    const text = document.createElement("span");
-    text.className = "cp-label";
-    text.textContent = "行数";
-    label.append(text, sel);
-    return label;
+    return labeled("行数", sel);
   }
 }
 
-function heading(title: string, note: string): HTMLElement {
+function labeled(text: string, control: HTMLElement): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "cp-row";
+  const span = document.createElement("span");
+  span.className = "cp-label";
+  span.textContent = text;
+  label.append(span, control);
+  return label;
+}
+
+function heading(title: string): HTMLElement {
   const h = document.createElement("header");
   const t = document.createElement("h2");
   t.textContent = title;
-  const n = document.createElement("p");
-  n.textContent = note;
-  h.append(t, n);
+  h.append(t);
   return h;
 }
 
@@ -121,5 +163,11 @@ function button(label: string, title: string, onClick: () => void): HTMLButtonEl
   b.textContent = label;
   b.title = title;
   b.addEventListener("click", onClick);
+  return b;
+}
+
+function textIconButton(name: IconName, label: string, onClick: () => void): HTMLButtonElement {
+  const b = button(label, label, onClick);
+  b.prepend(icon(name));
   return b;
 }

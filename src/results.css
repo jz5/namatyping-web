@@ -128,3 +128,15 @@ footer a {
   min-width: 7em;
   white-space: normal;
 }
+
+/* デモの見本（/play/r/demo） */
+.demo-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff4d6;
+  color: #5c4400;
+  font-size: 0.9em;
+}
+.demo-banner[hidden] {
+  display: none;
+}

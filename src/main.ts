@@ -7,10 +7,13 @@ import { fetchMe, logout, startLogin } from "./auth";
 import { BroadcastWindow, pipSupported, type BroadcastKind } from "./broadcast";
 import { ControlPanel } from "./controlPanel";
 import { applyIcons } from "./icons";
-import { sourceFromDirectory, sourceFromFiles, readText, type FileSource } from "./core/files";
+import { installBalloons, setTip } from "./balloon";
+import { DEMO_LABEL, DEMO_RESULTS_KEY, DEMO_RESULTS_PATH, demoFiles, DemoRun } from "./demo";
+import { FontCatalog, FontPicker } from "./fontPicker";
+import { sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
 import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
 import { findCandidates, loadLyrics, readLyricsFiles, type Lyrics } from "./core/lyrics";
-import { loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
+import { COLOR_KEYS, DEFAULT_SETTINGS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
 import { formatTime, linesWithoutBlank } from "./core/text";
 import { CommentReceiver, CommentSource, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
 import { MediaPlayer } from "./player";
@@ -19,6 +22,7 @@ import { Screen } from "./screen";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 applyIcons(document);
+installBalloons(document);
 
 // ---- 状態 ----
 
@@ -303,6 +307,9 @@ document.addEventListener("drop", async (e) => {
   e.preventDefault();
   document.body.classList.remove("dragging");
   const items = [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === "file");
+  // ドロップの中身は、イベントの処理を抜けると読めなくなるので、await の前にすべて受け取っておく
+  const entries = items.map((i) => i.webkitGetAsEntry?.()).filter((x): x is FileSystemEntry => !!x);
+  const droppedFiles = [...(e.dataTransfer?.files ?? [])];
   // フォルダを落とした場合
   const handles = await Promise.all(
     items.map((i) =>
@@ -316,14 +323,17 @@ document.addEventListener("drop", async (e) => {
     await openSource(await sourceFromDirectory(dir));
     return;
   }
-  const entries = items.map((i) => i.webkitGetAsEntry?.()).filter((x): x is FileSystemEntry => !!x);
+  // ファイルを落とした場合も、ハンドルがあれば「再読み込み」で編集後の内容を読める
+  if (handles.length > 0 && handles.every((h) => h?.kind === "file")) {
+    await openSource(sourceFromFileHandles(handles as FileSystemFileHandle[]));
+    return;
+  }
   const dirEntry = entries.find((x) => x.isDirectory) as FileSystemDirectoryEntry | undefined;
   if (dirEntry) {
     await openSource(sourceFromFiles(await readDirectoryEntry(dirEntry), dirEntry.name));
     return;
   }
-  const files = [...(e.dataTransfer?.files ?? [])];
-  if (files.length > 0) await openSource(sourceFromFiles(files));
+  if (droppedFiles.length > 0) await openSource(sourceFromFiles(droppedFiles));
 });
 
 /** フォルダの直下のファイルを読む（File System Access API がないブラウザ向け） */
@@ -348,7 +358,22 @@ function readDirectoryEntry(dir: FileSystemDirectoryEntry): Promise<File[]> {
 }
 
 $("open").addEventListener("click", () => void openFolder());
-$("open-files").addEventListener("click", () => $<HTMLInputElement>("files-input").click());
+/** ファイルをまとめて選ぶ。Chrome・Edge ではハンドルで受け取り、「再読み込み」で編集後の内容を読めるようにする */
+async function openFiles(): Promise<void> {
+  const w = window as Window & { showOpenFilePicker?: (o?: object) => Promise<FileSystemFileHandle[]> };
+  if (!w.showOpenFilePicker) {
+    $<HTMLInputElement>("files-input").click();
+    return;
+  }
+  let handles: FileSystemFileHandle[];
+  try {
+    handles = await w.showOpenFilePicker({ id: "namatyping-songs", multiple: true });
+  } catch {
+    return; // キャンセル
+  }
+  if (handles.length > 0) await openSource(sourceFromFileHandles(handles));
+}
+$("open-files").addEventListener("click", () => void openFiles());
 
 // ---- 開始・終了 ----
 
@@ -444,7 +469,17 @@ $<HTMLSelectElement>("stretch").addEventListener("change", (e) =>
 
 // ---- 配信用の別ウィンドウ ----
 
+const BROADCAST_TIPS = {
+  popup: "配信用ウィンドウ：配信用の画面を別のウィンドウに表示します。配信ソフトでそのウィンドウをキャプチャしてください",
+  pip: "最前面：配信用の画面を、常に最前面に表示されるウィンドウ（ピクチャー イン ピクチャー）に表示します",
+  close: "表示中：もう一度押すと、配信用の画面をこのウィンドウに戻します",
+};
+/** 開いているウィンドウのボタンをもう一度押したら、このウィンドウに戻す（ボタンは切り替え式） */
 async function openBroadcast(kind: BroadcastKind): Promise<void> {
+  if (broadcast.isOpen && broadcast.currentKind === kind) {
+    broadcast.close();
+    return;
+  }
   try {
     await broadcast.open(kind, game.lyricTitle || APP_TITLE);
   } catch (e) {
@@ -469,46 +504,51 @@ function fillSettingsForm(): void {
   f["showTimeOnLyricsGrid"].checked = s.showTimeOnLyricsGrid;
   f["singlePlayTextBoxFontSize"].value = String(s.singlePlayTextBoxFontSize);
   f["separateMedia"].checked = s.separateMedia;
-  f["messageFontFamily"].value = s.messageFontFamily;
-  f["lyricFontFamily"].value = s.lyricFontFamily;
-  f["rankingFontFamily"].value = s.rankingFontFamily;
+  for (const k of COLOR_KEYS) f[k].value = s[k];
 }
 
-// フォントの候補。Chrome・Edge では、パソコンに入っているフォントの一覧も出せる（Local Font Access API。初回は許可を求められる）
-const COMMON_FONTS = [
-  "Yu Gothic UI",
-  "Yu Gothic",
-  "Meiryo UI",
-  "Meiryo",
-  "BIZ UDPGothic",
-  "BIZ UDPMincho",
-  "MS PGothic",
-  "UD Digi Kyokasho NP-B",
-  "Hiragino Sans",
-  "Hiragino Maru Gothic ProN",
-  "Hiragino Mincho ProN",
-  "Noto Sans JP",
-  "Noto Serif JP",
-];
-function setFontList(names: Iterable<string>): void {
-  $("font-list").replaceChildren(...[...new Set(names)].map((n) => new Option(n)));
+// 設定のタブ（矢印キーでも切り替える）
+const settingsTabs = [...document.querySelectorAll<HTMLButtonElement>("#settings-dialog [role=tab]")];
+function selectSettingsTab(tab: HTMLButtonElement, focus = false): void {
+  for (const t of settingsTabs) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")!).hidden = !on;
+  }
+  if (focus) tab.focus();
 }
-setFontList(COMMON_FONTS);
-{
-  const w = window as Window & { queryLocalFonts?: () => Promise<{ family: string }[]> };
-  const button = $<HTMLButtonElement>("load-fonts");
-  button.hidden = !w.queryLocalFonts;
-  button.addEventListener("click", async () => {
-    try {
-      const fonts = await w.queryLocalFonts!();
-      const families = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b, "ja"));
-      setFontList(families);
-      $("font-note").textContent = `${families.length} 個のフォントを候補に出しました。入力欄をクリックすると選べます。`;
-    } catch {
-      $("font-note").textContent = "フォントの一覧を読めませんでした（ブラウザの許可が必要です）。名前を直接入れてください。";
-    }
+for (const t of settingsTabs) {
+  t.addEventListener("click", () => selectSettingsTab(t));
+  t.addEventListener("keydown", (e) => {
+    const i = settingsTabs.indexOf(t);
+    const n = settingsTabs.length;
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1 + n, Home: 0, End: n - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    selectSettingsTab(settingsTabs[next % n], true);
   });
 }
+$("reset-colors").addEventListener("click", () => {
+  game.updateSettings(Object.fromEntries(COLOR_KEYS.map((k) => [k, DEFAULT_SETTINGS[k]])) as Partial<Settings>);
+  fillSettingsForm();
+});
+
+// フォントの選択（ログ・歌詞・ランキング・再生時間・曲名）
+const fontCatalog = new FontCatalog();
+const fontPickers = (
+  [
+    ["message", "ログ", "messageFontFamily"],
+    ["lyric", "歌詞", "lyricFontFamily"],
+    ["ranking", "ランキング", "rankingFontFamily"],
+    ["time", "再生時間", "timeFontFamily"],
+    ["title", "曲名", "titleFontFamily"],
+  ] as const
+).map(([id, label, key]) => {
+  const picker = new FontPicker(fontCatalog, label, () => game.settings[key], (family) => game.updateSettings({ [key]: family }));
+  $(`font-${id}`).replaceWith(picker.root);
+  return picker;
+});
 {
   const sel = settingsForm.elements.namedItem("singlePlayTextBoxFontSize") as HTMLSelectElement;
   for (const n of SINGLE_PLAY_FONT_SIZES) sel.add(new Option(String(n), String(n)));
@@ -573,7 +613,7 @@ $("results").addEventListener("click", () => {
   renderResults();
   renderPublish();
   if (!published) {
-    $("publish-note").textContent = PUBLISH_NOTE;
+    $("publish-note").textContent = isDemoResult() ? DEMO_NOTE : PUBLISH_NOTE;
     $("publish-note").classList.remove("error");
   }
   $<HTMLDialogElement>("results-dialog").showModal();
@@ -593,18 +633,28 @@ game.on("state", () => {
   // 新しく曲を始めたら、前の曲の公開状態は表示しない
   if (game.playing && published) {
     published = null;
+    screen.setResultsQr(null);
     renderPublish();
   }
   if (game.playing) playedAt = new Date();
 });
 
+/** デモの採点結果か（公開できない。代わりに参加者向けのページの見本を出す） */
+const isDemoResult = () => game.lyrics?.source.label === DEMO_LABEL;
+const DEMO_NOTE = "デモの採点結果は公開できません。参加者が見るページの見本を、このブラウザの中だけで開けます。";
+
 function renderPublish(): void {
   const canPublish = !game.playing && game.rankedUsers.length > 0;
+  const demo = isDemoResult();
+  $("publish-results").hidden = demo;
+  $("demo-preview").hidden = !demo;
+  $<HTMLButtonElement>("demo-preview").disabled = !canPublish;
   $<HTMLButtonElement>("publish-results").disabled = !canPublish || !!published;
   $("publish-url").hidden = !published;
   const link = $<HTMLAnchorElement>("publish-link");
   link.href = published?.url ?? "";
   link.textContent = published?.url ?? "";
+  $("show-qr").setAttribute("aria-pressed", String(screen.resultsQrShown));
 }
 
 /** 歌詞の行が出る、曲の中の時間（秒） */
@@ -614,12 +664,9 @@ function lineTime(lineIndex: number | undefined): number | null {
   return line && lyrics ? Math.max(0, Math.round((line.timePosition + lyrics.offset) * 10) / 10) : null;
 }
 
-async function publishResults(): Promise<void> {
-  if (!loggedIn) {
-    publishMessage("採点結果を公開するには、ニコニコにログインしてください", true);
-    return;
-  }
-  const data = {
+/** 公開する採点結果（名前・得点・判定の履歴。打った言葉とユーザー ID は含めない） */
+function resultsData() {
+  return {
     title: game.lyricTitle,
     playedAt: playedAt.toISOString(),
     ranking: game.rankedUsers.map((u) => ({
@@ -639,6 +686,14 @@ async function publishResults(): Promise<void> {
       })),
     })),
   };
+}
+
+async function publishResults(): Promise<void> {
+  if (!loggedIn) {
+    publishMessage("採点結果を公開するには、ニコニコにログインしてください", true);
+    return;
+  }
+  const data = resultsData();
   $<HTMLButtonElement>("publish-results").disabled = true;
   try {
     const res = await fetch("/play/api/results", {
@@ -662,6 +717,7 @@ async function unpublishResults(): Promise<void> {
   const res = await fetch(`/play/api/results/${published.id}`, { method: "DELETE" }).catch(() => null);
   if (res?.ok) {
     published = null;
+    screen.setResultsQr(null);
     publishMessage("採点結果の公開をやめました");
   } else {
     const body = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {};
@@ -671,6 +727,89 @@ async function unpublishResults(): Promise<void> {
 }
 
 $("publish-results").addEventListener("click", () => void publishResults());
+$("demo-preview").addEventListener("click", () => {
+  // サーバーには送らず、このブラウザに置いて、結果のページ（/play/r/demo）で読む
+  const now = new Date();
+  const preview = { ...resultsData(), createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + 30 * 86400000).toISOString() };
+  try {
+    localStorage.setItem(DEMO_RESULTS_KEY, JSON.stringify(preview));
+  } catch {
+    publishMessage("見本を開けませんでした（ブラウザに保存できません）", true);
+    return;
+  }
+  window.open(DEMO_RESULTS_PATH, "_blank");
+});
+
+// ---- デモ（Web 版で追加） ----
+
+let demo: { run: DemoRun; speedBefore: number; openResults: boolean } | null = null;
+const demoDialog = $<HTMLDialogElement>("demo-dialog");
+$("demo").addEventListener("click", () => {
+  $<HTMLButtonElement>("demo-start").disabled = game.playing;
+  demoDialog.showModal();
+});
+$("demo-start").addEventListener("click", () => {
+  demoDialog.close();
+  void startDemo(
+    Number($<HTMLSelectElement>("demo-count").value),
+    Number($<HTMLSelectElement>("demo-speed").value),
+    $<HTMLInputElement>("demo-open-results").checked,
+  );
+});
+
+async function startDemo(count: number, speed: number, openResults: boolean): Promise<void> {
+  if (game.playing) return;
+  await openSource(sourceFromFiles(demoFiles(), DEMO_LABEL));
+  if (!isDemoResult()) return;
+  // 音声の長さなどを読み終えてから始める
+  if (!player.hasAudio) {
+    await new Promise<void>((resolve) => {
+      screen.video.addEventListener("loadedmetadata", () => resolve(), { once: true });
+      setTimeout(resolve, 3000);
+    });
+  }
+  if (!player.hasAudio) {
+    game.setStatus("デモの曲を再生できませんでした");
+    return;
+  }
+  const run = new DemoRun(game, count);
+  run.start();
+  demo = { run, speedBefore: player.speed, openResults };
+  setSpeed(speed);
+  game.play();
+  screen.root.focus();
+  game.setStatus(`デモ：${count} 人の参加者が打っています（ニコニコには接続していません）`);
+}
+
+setInterval(() => {
+  if (!demo || !game.playing) return;
+  // 最後の参加者が打ち終えたら、終了してランキングを出す
+  if (demo.run.tick(player.position)) game.stop();
+}, 50);
+
+game.on("state", () => {
+  if (!demo || game.playing) return;
+  // 終了した（自動でも、手で押しても）
+  const { speedBefore, openResults } = demo;
+  demo = null;
+  setSpeed(speedBefore);
+  game.setStatus("デモが終わりました。「採点結果」で、ふだんと同じ結果の画面を見られます");
+  if (!openResults) return;
+  const wait = setInterval(() => {
+    if (game.playing) clearInterval(wait);
+    else if (!game.rankingInProgress) {
+      clearInterval(wait);
+      if (!document.querySelector("dialog[open]")) $("results").click();
+    }
+  }, 200);
+});
+$("show-qr").addEventListener("click", () => {
+  if (!published) return;
+  const show = !screen.resultsQrShown;
+  screen.setResultsQr(show ? published.url : null);
+  publishMessage(show ? "配信用の画面の右下に、採点結果の QR コードを表示しました" : "QR コードを消しました");
+  renderPublish();
+});
 $("unpublish-results").addEventListener("click", () => void unpublishResults());
 $("copy-publish-url").addEventListener("click", async () => {
   if (!published) return;
@@ -748,8 +887,11 @@ function renderButtons(): void {
   set("stop", game.playing);
   set("show-lyrics", game.loaded);
   liveIdInput.disabled = connecting;
-  $("popout").setAttribute("aria-pressed", String(broadcast.isOpen && broadcast.currentKind === "popup"));
-  $("pip").setAttribute("aria-pressed", String(broadcast.isOpen && broadcast.currentKind === "pip"));
+  for (const [id, kind] of [["popout", "popup"], ["pip", "pip"]] as const) {
+    const open = broadcast.isOpen && broadcast.currentKind === kind;
+    $(id).setAttribute("aria-pressed", String(open));
+    setTip($(id), open ? BROADCAST_TIPS.close : BROADCAST_TIPS[kind]);
+  }
 }
 
 function renderSettings(): void {
@@ -762,6 +904,10 @@ function renderSettings(): void {
   $("single-input").style.fontSize = `${s.singlePlayTextBoxFontSize}px`;
   if (document.activeElement !== sizeInput) sizeInput.value = `${s.windowWidth}×${s.windowHeight}`;
   $<HTMLSelectElement>("stretch").value = s.mediaStretch;
+  for (const p of fontPickers) p.render();
+  $("stage-note").textContent = s.showControlPanel
+    ? "操作パネルをこの画面に表示しているあいだは、配信用の画面に操作用のボタンを表示しません（ボタンが配信に映りません）"
+    : "配信用の画面にマウスを乗せると、操作用のボタン（文字の大きさなど）が表示されます。「操作パネル」を押すと、ボタンをこの画面の横に表示し、配信用の画面には表示しなくなります";
 }
 
 renderSettings();

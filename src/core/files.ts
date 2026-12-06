@@ -2,9 +2,11 @@
  * 曲のファイル（XML・歌詞・置換ファイル・音声・動画・画像）の読み込み元
  *
  * Windows 版は選んだファイルと同じフォルダからほかのファイルを探す。ブラウザでは
- *   - フォルダを選ぶ（File System Access API。Chrome・Edge）… 歌詞の再読み込みで最新の内容を読める
- *   - ファイルをまとめて選ぶ・ドロップする … どのブラウザでも使える
- * のどちらかで、同じフォルダのファイル一式を受け取る。
+ *   - フォルダを選ぶ・ファイルをまとめて選ぶ・ドロップする
+ * のどれかで、同じフォルダのファイル一式を受け取る。
+ * Chrome・Edge（File System Access API）では、どの方法でもファイルのハンドルを受け取り、読むたびに開き直す。
+ * そのため、歌詞の「再読み込み」で編集後の内容を読める（Windows 版と同じ）。
+ * ほかのブラウザでは File を受け取るので、選んだあとの編集は読めない。
  */
 
 export interface FileSource {
@@ -35,6 +37,24 @@ export function sourceFromFiles(files: File[], label = ""): FileSource {
     label,
     names: () => [...files].map(rel).filter((p) => !p.includes("/")),
     get: async (path) => map.get(norm(path)) ?? null,
+  };
+}
+
+/** ファイルのハンドルの一覧から作る（まとめて選んだ・ドロップしたファイル）。毎回ファイルを開き直すので、編集後の内容を読める */
+export function sourceFromFileHandles(handles: FileSystemFileHandle[], label = ""): FileSource {
+  const map = new Map(handles.map((h) => [h.name.toLowerCase(), h]));
+  return {
+    label,
+    names: () => handles.map((h) => h.name),
+    get: async (path) => {
+      const h = map.get(norm(path));
+      if (!h) return null;
+      try {
+        return await h.getFile();
+      } catch {
+        return null;
+      }
+    },
   };
 }
 

@@ -63,9 +63,15 @@ export class MediaPlayer implements Player {
   }
 
   close(): void {
+    // 移している最中に閉じたら、位置を戻さない
+    if (this.moving) {
+      this.moving.reset = false;
+      this.finishGuard(this.moving);
+    }
     this.wantPlaying = false;
     this.el.pause();
     this.el.removeAttribute("src");
+    this.el.hidden = true;
     this.el.load();
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = null;
@@ -97,29 +103,89 @@ export class MediaPlayer implements Player {
     return Promise.resolve();
   }
 
+  /** 移している最中の、元の再生状態（続けて移したときも、最初に覚えた位置を使う） */
+  private moving: MoveGuard | null = null;
+
   /**
    * 要素を別のドキュメントへ移す間、再生位置と再生状態を保つ。
-   * ブラウザは移された動画要素を読み込み直し、再生位置が先頭に戻るため。
+   * ブラウザは移された要素を少し後で（非同期に）読み込み直し、再生位置が先頭に戻る。
+   * 読み込み直したら（emptied → loadedmetadata）位置を戻す。しばらく読み込み直さなければそのまま続ける。
    * 再開できなかった（自動再生の制限など）ときは false で解決する。
    */
-  keepStateDuring(move: () => void): Promise<boolean> {
-    const time = this.el.currentTime;
-    const rate = this.el.playbackRate;
-    const volume = this.el.volume;
+  keepStateDuring(move: () => void, quietMs = 1000): Promise<boolean> {
+    if (this.url === null) {
+      move();
+      return Promise.resolve(true);
+    }
+    const g = this.moving ?? this.startGuard();
     move();
-    if (this.url === null) return Promise.resolve(true);
-    return new Promise((resolve) => {
-      const restore = () => {
-        this.el.currentTime = time;
-        this.el.playbackRate = rate;
-        this.el.volume = volume;
-        this.resume().then(
-          () => resolve(true),
-          () => resolve(false),
-        );
-      };
-      if (this.el.readyState >= HTMLMediaElement.HAVE_METADATA && this.el.currentTime === time) restore();
-      else this.el.addEventListener("loadedmetadata", restore, { once: true });
-    });
+    // 移すたびに待ち直す（配信用ウィンドウ → このページ → 最前面 のように続けて移すとき）
+    clearTimeout(g.quietTimer);
+    g.quietTimer = setTimeout(() => {
+      if (!g.reset) this.finishGuard(g);
+    }, quietMs);
+    return new Promise((resolve) => g.waiters.push(resolve));
   }
+
+  private startGuard(): MoveGuard {
+    const el = this.el;
+    const g: MoveGuard = {
+      time: el.currentTime,
+      rate: el.playbackRate,
+      volume: el.volume,
+      reset: false,
+      waiters: [],
+      quietTimer: undefined,
+      giveUpTimer: undefined,
+      listeners: [],
+    };
+    const on = (type: string, fn: () => void) => {
+      el.addEventListener(type, fn);
+      g.listeners.push([type, fn]);
+    };
+    // 読み込み直すまでは再生が進むので、位置を覚え直す
+    on("timeupdate", () => {
+      if (!g.reset && el.readyState >= HTMLMediaElement.HAVE_METADATA) g.time = el.currentTime;
+    });
+    on("emptied", () => (g.reset = true));
+    on("loadedmetadata", () => {
+      if (g.reset) this.finishGuard(g);
+    });
+    // 読み込めないままなら、あきらめて結果だけ返す
+    g.giveUpTimer = setTimeout(() => this.finishGuard(g), 10000);
+    this.moving = g;
+    return g;
+  }
+
+  private finishGuard(g: MoveGuard): void {
+    if (this.moving !== g) return;
+    this.moving = null;
+    clearTimeout(g.quietTimer);
+    clearTimeout(g.giveUpTimer);
+    for (const [type, fn] of g.listeners) this.el.removeEventListener(type, fn);
+    if (g.reset) {
+      this.el.currentTime = g.time;
+      this.el.playbackRate = g.rate;
+      this.el.volume = g.volume;
+    }
+    const done = (ok: boolean) => {
+      for (const w of g.waiters) w(ok);
+    };
+    this.resume().then(
+      () => done(true),
+      () => done(false),
+    );
+  }
+}
+
+interface MoveGuard {
+  time: number;
+  rate: number;
+  volume: number;
+  /** 読み込み直しが始まった（位置が先頭に戻った） */
+  reset: boolean;
+  waiters: ((ok: boolean) => void)[];
+  quietTimer: ReturnType<typeof setTimeout> | undefined;
+  giveUpTimer: ReturnType<typeof setTimeout> | undefined;
+  listeners: [string, () => void][];
 }

@@ -4,11 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
+    <link rel="icon" href="/play/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/play/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/play/apple-touch-icon.png" />
     <title>採点結果 - ニコ生タイピング</title>
   </head>
   <body>
     <main>
       <p class="app">ニコ生タイピング</p>
+      <p id="demo-banner" class="demo-banner" hidden>デモの見本です。このページはこのブラウザの中だけで表示していて、公開されていません。</p>
       <h1 id="title">採点結果</h1>
       <p id="meta" class="meta"></p>
       <p id="message" role="status"></p>
@@ -41,7 +45,7 @@
       </section>
 
       <footer>
-        <p>公開から 30 日で消えます。名前は参加者がコメントで付けたものです。</p>
+        <p id="expiry-note">公開から 30 日で消えます。名前は参加者がコメントで付けたものです。</p>
         <p><a href="/play/">ニコ生タイピング Web 版</a></p>
       </footer>
     </main>
