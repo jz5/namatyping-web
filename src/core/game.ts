@@ -13,7 +13,7 @@ import { DEFAULT_SETTINGS, LIMITS, type Settings } from "./settings";
 import { roundHalfEven, toHiragana, toLyricsWords } from "./text";
 
 export const APP_TITLE = "ニコ生タイピング";
-export const APP_VERSION = "Web 0.2.0";
+export const APP_VERSION = "Web 0.1.0";
 
 /** コメントの送り主の種類（ニコ生の premium 属性の値） */
 export enum ChatSource {
@@ -157,6 +157,7 @@ export type GameEvent =
   | "status"
   | "settings"
   | "rankingStart" // ランキングを出し始めた（Web 版で追加。演出に使う）
+  | "songScored" // 曲の採点を終えた（Web 版で追加。ランキングを出さないときも。記録と控えに使う）
   | "reveal" // 1 人出した。lastRevealed がその人
   | "rankingEnd" // 全員を出し終えた
   | "live"; // プレイ中の点数・参加人数が変わった（Web 版で追加）
@@ -305,7 +306,11 @@ export class Game {
     this.emit("live");
   }
 
-  stop(): void {
+  /**
+   * 曲を終える。ふだんはランキングを出す。
+   * display が false なら、採点だけしてランキングは出さない（Web 版で追加。セットリストで、最後に通しのランキングだけ出すとき）
+   */
+  stop(display = true): void {
     if (!this.playing) return;
     this.playing = false;
     this.recentLyrics.length = 0;
@@ -313,7 +318,7 @@ export class Game {
     this.lastLyricShown = false;
     this.emit("lyrics");
     this.emit("state");
-    this.showRanking();
+    this.showRanking(display);
   }
 
   /** 100ms 以下の間隔で呼ぶ。歌詞の表示とランキングの表示を進める */
@@ -400,6 +405,15 @@ export class Game {
       .sort((a, b) => b.score - a.score);
     list.forEach((e, i) => (e.rank = i > 0 && list[i - 1].score === e.score ? list[i - 1].rank : i + 1));
     return list.slice(0, count);
+  }
+
+  /** 上位 3 人を出してよいか（Web 版で追加）。最後の歌詞を出す時刻の、設定した割合だけ手前から隠す */
+  get liveTopVisible(): boolean {
+    const ratio = this.settings.liveTopHideRatio;
+    const lines = this.lyrics?.lines;
+    if (!ratio || !lines || lines.length === 0 || !this.player) return true;
+    const last = Math.max(...lines.map((l) => l.timePosition)) + (this.lyrics?.offset ?? 0);
+    return this.player.position < last * (1 - ratio);
   }
 
   private maxScore(): number {
@@ -568,7 +582,7 @@ export class Game {
 
   // ---- ランキング ----
 
-  showRanking(): void {
+  showRanking(display = true): void {
     const lyrics = this.lyrics;
     if (!lyrics) return;
     this.rankingKind = "song";
@@ -603,6 +617,15 @@ export class Game {
       index++;
     }
     this.songResults.splice(0, this.songResults.length, ...this.rankingQueue);
+    if (!display) {
+      // 採点だけ（点数は通しの合計に入る）。曲も止める
+      this.rankingQueue = [];
+      this.nextRankingAt = null;
+      this.player?.pause();
+      this.emit("ranking");
+      this.emit("songScored");
+      return;
+    }
     if (this.reverseRank) this.rankingQueue.reverse();
 
     let spanSeconds = 1;
@@ -625,6 +648,7 @@ export class Game {
     this.rankingSpanMs = spanSeconds * 1000;
     this.nextRankingAt = this.now() + this.rankingSpanMs;
     this.emit("ranking");
+    this.emit("songScored");
     this.emit("rankingStart");
   }
 

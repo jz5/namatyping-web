@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/play/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/play/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/play/apple-touch-icon.png" />
+    <title>採点・記録ツール - ニコ生タイピング Web 版</title>
+    <link rel="stylesheet" href="../src/recordsTool.css" />
+    <script type="module" src="../src/recordsTool.ts"></script>
+  </head>
+  <body>
+    <header class="tool-head">
+      <h1>採点・記録ツール</h1>
+      <nav class="tabs" role="tablist" aria-label="表示">
+        <button type="button" role="tab" id="tab-plays" aria-controls="panel-plays" aria-selected="true">配信ごとの採点結果</button>
+        <button type="button" role="tab" id="tab-songs" aria-controls="panel-songs" aria-selected="false" tabindex="-1">曲ごとの記録</button>
+      </nav>
+      <span class="spacer"></span>
+      <a class="help-link" href="./help.html#records-tool" target="_blank">ヘルプ</a>
+    </header>
+
+    <!-- ============ 配信ごとの採点結果 ============ -->
+    <section id="panel-plays" class="panel" role="tabpanel" aria-labelledby="tab-plays">
+      <aside class="side">
+        <div class="side-actions">
+          <button id="open-files" type="button" title="ファイルを開く：自動でダウンロードした採点結果のファイル（.json）を、このツールに取り込みます。何個でも選べます"><i data-icon="folder"></i>ファイルを開く</button>
+          <input id="open-files-input" type="file" accept=".json,application/json" multiple hidden />
+        </div>
+        <p id="plays-empty" class="hint">
+          まだ採点結果の控えはありません。番組に接続して曲を流すと、ランキングを出すときに 1 曲ごとに控えます（デモの曲も控えます）。ダウンロードしたファイルは「ファイルを開く」か、この画面へのドロップで取り込めます。
+        </p>
+        <ol id="broadcasts" class="broadcasts" aria-label="配信と曲"></ol>
+        <div class="side-actions bottom">
+          <span id="selection-info" class="hint"></span>
+          <button id="export-selected" type="button" title="選んだ曲の採点結果を、1 つのファイル（.json）に書き出します。このツールの「ファイルを開く」で読めます"><i data-icon="download"></i>書き出す</button>
+          <button id="delete-selected" type="button" class="danger-text" title="選んだ曲の採点結果を、このブラウザから消します"><i data-icon="trash"></i>消す</button>
+        </div>
+      </aside>
+      <main class="view">
+        <div class="view-head">
+          <div>
+            <h2 id="view-title">曲を選んでください</h2>
+            <p id="view-sub" class="hint">左で配信や曲を選ぶと、ここに採点結果を出します。2 曲以上選ぶと、参加者ごとの合計点数のランキングになります（何回かの配信を合わせることもできます）。</p>
+          </div>
+          <div class="view-actions">
+            <button id="copy-table" type="button" title="表をコピー：表計算ソフトに貼れる形（タブ区切り）でコピーします" disabled><i data-icon="copy"></i>表をコピー</button>
+            <button id="save-csv" type="button" title="表を CSV ファイルで保存します（Excel で開けます）" disabled><i data-icon="download"></i>CSV で保存</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="view-table"></table></div>
+      </main>
+    </section>
+
+    <!-- ============ 曲ごとの記録 ============ -->
+    <section id="panel-songs" class="panel" role="tabpanel" aria-labelledby="tab-songs" hidden>
+      <aside class="side">
+        <p id="songs-empty" class="hint">まだ記録はありません。番組に接続して曲を流すと、曲ごとに参加者の点数を記録します（設定の「記録」）。</p>
+        <ol id="songs" class="songs" aria-label="曲"></ol>
+      </aside>
+      <main class="view">
+        <div class="view-head">
+          <div>
+            <h2 id="song-title">曲を選んでください</h2>
+            <p id="song-sub" class="hint">左で曲を選ぶと、参加者ごとの自己ベスト・前回の点数・回数を出します。</p>
+          </div>
+          <div class="view-actions">
+            <button id="copy-song-table" type="button" title="表をコピー：表計算ソフトに貼れる形（タブ区切り）でコピーします" disabled><i data-icon="copy"></i>表をコピー</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="song-table"></table></div>
+      </main>
+    </section>
+    <p id="status" class="status" role="status"></p>
+  </body>
+</html>

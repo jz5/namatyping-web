@@ -28,12 +28,13 @@
       </div>
       <!-- たまに使うもの・アプリ全体のこと（右端） -->
       <div class="group end">
-        <button id="tools" type="button" popovertarget="tools-menu" aria-haspopup="menu" aria-expanded="false" title="ツール：一人プレイ・テスト・デモ・置換ファイル生成"><i data-icon="tools"></i>ツール<i data-icon="chevronDown"></i></button>
+        <button id="tools" type="button" popovertarget="tools-menu" aria-haspopup="menu" aria-expanded="false" title="ツール：一人プレイ・テスト・デモ・採点・記録ツール・置換ファイル生成"><i data-icon="tools"></i>ツール<i data-icon="chevronDown"></i></button>
         <div id="tools-menu" class="menu" popover role="menu" aria-label="ツール">
           <button id="toggle-single" type="button" role="menuitemcheckbox" aria-checked="false" aria-describedby="d-single"><i data-icon="user"></i><span class="menu-text">一人プレイ<small id="d-single">自分で打って採点する入力欄を出す</small></span><i data-icon="check" class="menu-check"></i></button>
           <button id="toggle-test" type="button" role="menuitemcheckbox" aria-checked="false" aria-describedby="d-test"><i data-icon="flask"></i><span class="menu-text">テスト<small id="d-test">コメントを手で入れて動作を確かめるバーを出す</small></span><i data-icon="check" class="menu-check"></i></button>
           <button id="demo" type="button" role="menuitem" aria-describedby="d-demo"><i data-icon="demo"></i><span class="menu-text">デモ…<small id="d-demo">ダミーの参加者で、ランキングや採点結果まで試す</small></span></button>
           <hr />
+          <button id="open-records-tool" type="button" role="menuitem" aria-describedby="d-records"><i data-icon="table"></i><span class="menu-text">採点・記録ツール<small id="d-records">控えた採点結果を、配信ごとの合計などで見る（別のタブ）</small></span></button>
           <button id="gen-repl" type="button" role="menuitem" aria-describedby="d-repl"><i data-icon="file"></i><span class="menu-text">置換ファイル生成…<small id="d-repl">歌詞ファイル（.lrc）から置換ファイルを作る</small></span></button>
         </div>
         <button id="settings" type="button" class="icon-only" title="設定：画面の大きさ、フォント、画像・動画の表示方法など" aria-label="設定"><i data-icon="settings"></i></button>
@@ -73,6 +74,7 @@
       <aside id="setlist-panel" class="side-panel" aria-label="セットリスト" hidden></aside>
       <div id="screen-column">
         <div id="screen-home"></div>
+        <p id="screen-scale-note" class="scale-note" hidden></p>
         <div id="popped">
           <p>配信用の画面は別のウィンドウに表示しています。<br />配信ソフトでは、そのウィンドウをキャプチャしてください。</p>
           <button id="popin" type="button">このウィンドウに戻す</button>
@@ -181,6 +183,10 @@
               <span id="opacity-value"></span>
             </label>
             <label class="field row"><input name="showTimeOnLyricsGrid" type="checkbox" /> 再生時間を、歌詞表示領域にも表示する</label>
+            <label class="field">配信用ウィンドウのタイトルとアドレス欄に出す文字:
+              <input name="broadcastCaption" type="text" maxlength="60" placeholder="例：コメントで歌詞を打ってね！ 今の曲は {曲名}" autocomplete="off" />
+            </label>
+            <small class="field">アドレス欄はブラウザの決まりで消せないので、代わりにここで決めた文字を「namatyping.pronama.jp/play/screen/〈文字〉」の形で出します。ウィンドウのタイトルにも出します。{曲名} と書くと、読み込んでいる曲名に置き換えます。アドレス欄では、空白と「/ ? # % \」は「_」になります（ブラウザがこれらを「%20」などと見せるため）。空のときは、タイトルに曲名を出します。</small>
             <label class="field row">開始前のカウントダウン:
               <select name="countdownSeconds">
                 <option value="0">しない</option>
@@ -190,16 +196,26 @@
             </label>
             <label class="field row"><input name="showParticipantCount" type="checkbox" /> プレイ中に、参加人数を表示する</label>
             <label class="field row"><input name="showLiveTop" type="checkbox" /> プレイ中に、上位 3 人を表示する</label>
+            <label class="field row indent">上位 3 人を隠す:
+              <select name="liveTopHideRatio">
+                <option value="0">隠さない（最後まで出す）</option>
+                <option value="0.1">最後の歌詞の 1 割手前から</option>
+                <option value="0.2">最後の歌詞の 2 割手前から</option>
+                <option value="0.3">最後の歌詞の 3 割手前から</option>
+                <option value="0.5">曲の半分から</option>
+              </select>
+            </label>
+            <small class="field indent">ランキングの前に順位がわかってしまわないように、曲の終わりが近づいたら上位 3 人を隠します（参加人数は出したまま）。たとえば最後の歌詞が 3:20 に出る曲で「2 割手前」なら、2:40 から隠します。</small>
           </div>
           <div class="tab-panel" role="tabpanel" id="panel-text" aria-labelledby="tab-text" hidden>
             <div class="text-table" role="group" aria-label="文字のフォントと色">
               <span class="th">表示するところ</span><span class="th">フォント</span><span class="th">色</span>
-              <span>ログ</span><div id="font-message"></div><input type="color" name="messageColor" aria-label="ログの色" />
-              <span>歌詞</span><div id="font-lyric"></div><input type="color" name="lyricColor" aria-label="歌詞の色" />
-              <span>歌った部分</span><span class="note">歌詞と同じ</span><input type="color" name="lyricSungColor" aria-label="歌った部分の歌詞の色" />
-              <span>ランキング</span><div id="font-ranking"></div><input type="color" name="rankingColor" aria-label="ランキングの色" />
-              <span>再生時間</span><div id="font-time"></div><input type="color" name="timeColor" aria-label="再生時間の色" />
-              <span>曲名</span><div id="font-title"></div><input type="color" name="titleColor" aria-label="曲名の色" />
+              <span class="place">ログ<small>コメント・名前設定・採点のメッセージ</small></span><div id="font-message"></div><input type="color" name="messageColor" aria-label="ログの色" />
+              <span class="place">歌詞<small>まだ歌っていない部分の色</small></span><div id="font-lyric"></div><input type="color" name="lyricColor" aria-label="歌詞の色" />
+              <span class="place">歌詞の歌った部分<small>色だけ（フォントは歌詞と同じ）</small></span><span class="note">歌詞と同じ</span><input type="color" name="lyricSungColor" aria-label="歌った部分の歌詞の色" />
+              <span class="place">ランキング<small>通しのランキング、プレイ中の参加人数と上位 3 人も</small></span><div id="font-ranking"></div><input type="color" name="rankingColor" aria-label="ランキングの色" />
+              <span class="place">再生時間<small>右下の「00:00 / 03:45」</small></span><div id="font-time"></div><input type="color" name="timeColor" aria-label="再生時間の色" />
+              <span class="place">曲名と曲の紹介<small>最後の歌詞のあとの曲名、曲を流す前の紹介（曲名・難易度・この曲の最高点）</small></span><div id="font-title"></div><input type="color" name="titleColor" aria-label="曲名の色" />
             </div>
             <div class="field row">
               <button id="reset-colors" type="button">色を元に戻す</button>
@@ -233,14 +249,21 @@
             <label class="field row"><input name="showSongInfo" type="checkbox" /> 曲を読み込んだら、曲名・難易度・この曲の最高点を画面に出す</label>
             <label class="field row"><input name="showRecordBadges" type="checkbox" /> ランキングに「自己ベスト」「最高点」の印を付ける</label>
             <fieldset class="field group-box">
+              <legend>採点結果の控え</legend>
+              <label class="field row"><input name="savePlays" type="checkbox" /> 1 曲ごとの採点結果を、このブラウザの中に自動で残す</label>
+              <label class="field row indent"><input name="downloadPlays" type="checkbox" /> ファイルとしても自動でダウンロードする（1 曲ごとに 1 ファイル）</label>
+              <small>番組に接続して流した曲（とデモ）の、順位・点数・名前・判定の数を、ランキングを出すときに残します。打ったコメントの中身は残しません。次の曲を流しても消えません。「採点・記録ツール」で、配信ごとの合計や、何回かの配信を合わせた合計を見たり、ダウンロードしたファイルを開いたりできます。</small>
+              <div class="field row"><button id="settings-records-tool" type="button"><i data-icon="table"></i>採点・記録ツールを開く</button></div>
+            </fieldset>
+            <fieldset class="field group-box">
               <legend>記録の管理</legend>
               <p id="records-summary" class="field">記録はまだありません</p>
               <div class="field row">
-                <button id="records-export" type="button"><i data-icon="download"></i>書き出す</button>
-                <button id="records-import" type="button"><i data-icon="upload"></i>読み込む</button>
+                <button id="records-export" type="button"><i data-icon="download"></i>バックアップを書き出す</button>
+                <button id="records-import" type="button"><i data-icon="upload"></i>バックアップから読み込む</button>
                 <button id="records-clear" type="button" class="danger-text"><i data-icon="trash"></i>すべて消す</button>
               </div>
-              <small>ブラウザを変えるときや、念のための控えに、記録をファイルに書き出せます。読み込むと、今の記録と合わせます（自己ベストと最高点は高いほうを残します）。</small>
+              <small>バックアップや、ブラウザを変えるときのために、記録をファイルに書き出せます。読み込むと、今の記録と合わせます（自己ベストと最高点は高いほうを残します）。</small>
               <input id="records-import-input" type="file" accept=".json,application/json" hidden />
             </fieldset>
           </div>
@@ -263,7 +286,7 @@
     <dialog id="demo-dialog">
       <form method="dialog" id="demo-form">
         <h2>デモ</h2>
-        <p class="dialog-lead">デモ用の曲を読み込み、ダミーの参加者が歌詞を打ちます。歌詞の表示・採点・ランキング・採点結果まで、ふだんと同じ動きを試せます。ニコニコには接続せず、コメントも送りません。</p>
+        <p class="dialog-lead">デモ用の曲（約 30 秒）を読み込みます。ふだんと同じように「開始」を押すと、ダミーの参加者が歌詞を打ちます。歌詞の表示・採点・ランキング・採点結果まで、ふだんと同じ動きを試せます。ニコニコには接続せず、コメントも送りません。</p>
         <label class="field row">参加者の人数:
           <select id="demo-count">
             <option value="5">5 人</option>
@@ -272,16 +295,9 @@
             <option value="30">30 人</option>
           </select>
         </label>
-        <label class="field row">速さ:
-          <select id="demo-speed">
-            <option value="1">ふつう（約 30 秒）</option>
-            <option value="4" selected>4 倍速（約 6 秒）</option>
-            <option value="8">8 倍速（約 3 秒）</option>
-          </select>
-        </label>
         <small class="field">読み込んでいる曲は、デモの曲に置き換わります。デモの採点結果の「参加者に公開」は、サーバーには送らず、このブラウザの中だけで試せます。</small>
         <div class="buttons">
-          <button id="demo-start" type="button" class="primary"><i data-icon="play"></i>デモを始める</button>
+          <button id="demo-start" type="button" class="primary"><i data-icon="file"></i>デモの曲を読み込む</button>
           <button value="close">閉じる</button>
         </div>
       </form>
@@ -327,7 +343,8 @@
         </div>
         <div class="buttons">
           <button id="clear-records" type="button" class="start" title="記録をクリア：前回順位と、通しの合計点数を消します"><i data-icon="trash"></i>記録をクリア</button>
-          <button id="copy-results" type="button"><i data-icon="copy"></i>コピー</button>
+          <button id="results-tool" type="button" title="採点・記録ツール：控えた採点結果を、配信ごとの合計などで見ます（別のタブ）"><i data-icon="table"></i>採点・記録ツール</button>
+          <button id="copy-results" type="button" title="コピー：順位・点数・名前・ユーザー ID を、表計算ソフトに貼れる形でコピーします"><i data-icon="copy"></i>コピー</button>
           <button value="close">閉じる</button>
         </div>
       </form>

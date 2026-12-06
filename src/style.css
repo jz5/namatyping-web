@@ -18,7 +18,8 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
+  /* 上下のバーはいつも見えるようにし、間（画面とパネル）がはみ出したらその中でスクロールする */
+  height: 100vh;
   display: flex;
   flex-direction: column;
   background: var(--ground);
@@ -180,9 +181,10 @@ select {
 
 main#stage {
   flex: 1;
+  min-height: 0;
   display: flex;
-  /* 幅が足りないときは操作パネルを画面の下に回す */
-  flex-wrap: wrap;
+  /* セットリスト・画面・操作パネルはいつも横に並べる。幅が足りないときは画面を縮める（main.ts の fitScreen） */
+  flex-wrap: nowrap;
   /* 画面より狭いときに左端が隠れないよう、safe を付ける */
   justify-content: safe center;
   align-items: safe center;
@@ -201,6 +203,12 @@ main#stage {
 #screen-home {
   display: flex;
   flex: none;
+}
+.scale-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
 }
 #popped {
   display: none;
@@ -451,6 +459,7 @@ dialog .buttons {
 }
 .field.row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -499,6 +508,18 @@ dialog .buttons {
   align-items: center;
   gap: 6px 10px;
   margin: 10px 0;
+}
+.text-table {
+  grid-template-columns: minmax(9em, 14em) minmax(0, 1fr) auto;
+}
+.text-table .place {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.text-table .place small {
+  color: var(--muted);
+  font-size: 11px;
 }
 .text-table .th {
   font-size: 0.85em;
@@ -885,6 +906,8 @@ tr.rating-skip td:nth-child(2) {
 .balloon {
   position: fixed;
   z-index: 1000;
+  /* 幅の上限（配信用の画面の横の空き）に余白も含める。含めないと余白の分だけ画面にかかる */
+  box-sizing: border-box;
   max-width: 300px;
   padding: 8px 11px;
   border-radius: 8px;
@@ -1008,13 +1031,18 @@ tr.rating-skip td:nth-child(2) {
   border: 0;
   background: transparent;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   text-align: left;
+  padding: 0 4px 0 6px;
+  gap: 4px;
+}
+.setlist .setlist-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .setlist-level {
   margin-left: auto;
-  padding-left: 6px;
   flex: none;
   font-size: 11px;
   color: light-dark(#a16207, #fcd34d);
@@ -1031,6 +1059,40 @@ button.icon-only.small {
 button.icon-only.small .icon {
   width: 14px;
   height: 14px;
+}
+.setlist button.icon-only.small {
+  width: 20px;
+}
+.cp-row[hidden] {
+  display: none;
+}
+.setlist-help {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.setlist-help summary {
+  cursor: pointer;
+  color: var(--accent-text);
+}
+.setlist-steps {
+  margin: 4px 0;
+  padding-left: 1.4em;
+}
+/* 長くても欄からはみ出さないよう、折り返す */
+button.setlist-finish {
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  text-align: left;
+}
+.setlist-next {
+  margin: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .setlist-empty,
 .setlist-total {
@@ -1067,4 +1129,8 @@ button.icon-only.small .icon {
 }
 #comment-rate[hidden] {
   display: none;
+}
+/* 上の項目に付いた設定（字下げして、つながりを見せる） */
+.field.indent {
+  margin-left: 1.7em;
 }

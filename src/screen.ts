@@ -47,6 +47,7 @@ export class Screen {
   private readonly title: HTMLDivElement;
   private readonly titleText: HTMLSpanElement;
   private readonly songCard: HTMLDivElement;
+  private liveTopShown = true;
   private readonly rankingGrid: HTMLDivElement;
   private readonly rankingList: HTMLDivElement;
   private readonly lineCount: HTMLSelectElement;
@@ -217,6 +218,8 @@ export class Screen {
     this.game.tick();
     this.renderTime();
     this.renderWipe();
+    // 上位 3 人を隠す時刻になったら描き直す（コメントが来なくても）
+    if (this.game.playing && this.game.liveTopVisible !== this.liveTopShown) this.renderLive();
     this.confetti.step(now);
   };
 
@@ -283,7 +286,8 @@ export class Screen {
       c.textContent = `参加 ${g.participantCount} 人`;
       rows.push(c);
     }
-    if (s.showLiveTop) {
+    this.liveTopShown = g.liveTopVisible;
+    if (s.showLiveTop && this.liveTopShown) {
       for (const e of g.liveTop(3)) {
         const r = doc.createElement("div");
         r.className = "nt-live-row nt-shadow";

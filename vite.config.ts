@@ -33,7 +33,7 @@ export default defineConfig({
   // 入力のページはブラウザ向けのビルドだけに指定する（Worker のビルドに渡すと Cloudflare のプラグインが失敗する）
   environments: {
     client: {
-      build: { rollupOptions: { input: { index: "play/index.html", help: "play/help.html", results: "play/results.html" } } },
+      build: { rollupOptions: { input: { index: "play/index.html", help: "play/help.html", results: "play/results.html", records: "play/records.html" } } },
     },
   },
 });

@@ -61,6 +61,10 @@ export interface Settings {
   countdownSeconds: number;
   /** プレイ中に上位 3 人を出す */
   showLiveTop: boolean;
+  /** 配信用ウィンドウのタイトルとアドレス欄に出す文字（{曲名} は曲名に置き換える。空なら曲名） */
+  broadcastCaption: string;
+  /** 上位 3 人を、最後の歌詞を出す時刻のこの割合だけ手前で隠す（0 なら最後まで出す。ランキングの前に結果がわからないように） */
+  liveTopHideRatio: number;
   /** プレイ中に参加人数を出す */
   showParticipantCount: boolean;
   /** 曲を読み込んだら、曲名・難易度・この曲の最高点を画面に出す */
@@ -69,6 +73,10 @@ export interface Settings {
   recordScores: boolean;
   /** ランキングに「自己ベスト」「最高点」の印を付ける */
   showRecordBadges: boolean;
+  /** 1 曲ごとの採点結果を、このブラウザの中に自動で残す（src/plays.ts） */
+  savePlays: boolean;
+  /** 1 曲ごとの採点結果を、ファイルとして自動でダウンロードする */
+  downloadPlays: boolean;
   /** 画面の操作ボタンを、画面の上（マウスを乗せたとき）ではなく横のパネルに出す（Web 版で追加） */
   showControlPanel: boolean;
 }
@@ -110,10 +118,14 @@ export const DEFAULT_SETTINGS: Settings = {
   effectShortcuts: false,
   countdownSeconds: 3,
   showLiveTop: true,
+  liveTopHideRatio: 0.2,
+  broadcastCaption: "",
   showParticipantCount: true,
   showSongInfo: true,
   recordScores: true,
   showRecordBadges: true,
+  savePlays: true,
+  downloadPlays: false,
   messageColor: "#ffffff",
   lyricColor: "#ffffff",
   lyricSungColor: "#ffa500",
@@ -163,6 +175,7 @@ export function loadSettings(): Settings {
     for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
     if (s.confettiAmount !== "low" && s.confettiAmount !== "normal") s.confettiAmount = DEFAULT_SETTINGS.confettiAmount;
     if (![0, 3, 5].includes(s.countdownSeconds)) s.countdownSeconds = DEFAULT_SETTINGS.countdownSeconds;
+    if (![0, 0.1, 0.2, 0.3, 0.5].includes(s.liveTopHideRatio)) s.liveTopHideRatio = DEFAULT_SETTINGS.liveTopHideRatio;
     return s;
   } catch {
     return { ...DEFAULT_SETTINGS };

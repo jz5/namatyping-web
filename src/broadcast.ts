@@ -26,6 +26,8 @@ export const pipSupported = () => "documentPictureInPicture" in window;
 
 /** 配信用ウィンドウで開くページ（public/play/screen.html） */
 const SCREEN_PAGE = "/play/screen.html";
+/** 配信用ウィンドウのアドレス欄に出すパス（screen.html は拡張子なしのこのパスで開かれる） */
+const SCREEN_PATH = "/play/screen";
 
 /** 開いたウィンドウでページを読み終えるのを待つ（開いた直後はまだ about:blank） */
 function loaded(win: Window, timeoutMs = 10000): Promise<void> {
@@ -79,6 +81,7 @@ export class BroadcastWindow {
   private win: Window | null = null;
   private kind: BroadcastKind = "popup";
   private closedTimer: number | undefined;
+  private caption = { title: "", path: "" };
 
   constructor(
     private readonly screen: Screen,
@@ -99,7 +102,8 @@ export class BroadcastWindow {
     return this.kind;
   }
 
-  async open(kind: BroadcastKind, title: string): Promise<void> {
+  async open(kind: BroadcastKind): Promise<void> {
+    const title = this.caption.title;
     if (this.isOpen) {
       if (this.kind === kind) {
         this.win!.focus();
@@ -126,6 +130,7 @@ export class BroadcastWindow {
     doc.body.append(container);
     this.mount(container);
     this.fit();
+    this.setCaption(this.caption.title, this.caption.path);
 
     // 閉じたのが今のウィンドウのときだけ戻す（配信用ウィンドウから最前面へ切り替えると、
     // 閉じた古いウィンドウの pagehide が、新しいウィンドウを開いたあとで届く）
@@ -156,8 +161,24 @@ export class BroadcastWindow {
     }
   }
 
-  setTitle(title: string): void {
-    if (this.win && !this.win.closed) this.win.document.title = title || "ニコ生タイピング";
+  /**
+   * ウィンドウのタイトルと、アドレス欄に出す文字を変える（Web 版で追加）。
+   * アドレス欄そのものは消せないので、URL のパスに文字を入れて見せる（/play/screen/〈文字〉）。
+   * path を空にすると /play/screen に戻す。最前面ウィンドウにはアドレス欄がないので、タイトルだけ。
+   * Chrome はアドレス欄の空白を %20 のまま見せるので、空白（全角も）は _ にする。/ ? # % \ も %2F などで見えるので _ にする。
+   */
+  setCaption(title: string, path = ""): void {
+    this.caption = { title, path };
+    const win = this.win;
+    if (!win || win.closed) return;
+    win.document.title = title || "ニコ生タイピング";
+    if (this.kind !== "popup") return;
+    try {
+      const text = path.trim().replace(/[\s\u3000/?#%\\]+/g, "_");
+      win.history.replaceState(null, "", text ? `${SCREEN_PATH}/${encodeURIComponent(text)}` : SCREEN_PATH);
+    } catch {
+      // 変えられなくても、配信には差し支えない
+    }
   }
 
   close(): void {

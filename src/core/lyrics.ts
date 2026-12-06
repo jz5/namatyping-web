@@ -153,6 +153,17 @@ async function loadFromXml(source: FileSource, fileName: string): Promise<LoadRe
       }
     }
   }
+  // XML が指す動画・音声がないときは、歌詞ファイルと同じ名前のものを使う（Web 版で追加。
+  // スターターパックにも、XML が音声を指しているのに動画しか入っていないものがある。変換した MP4 などを置いたときにも使える）
+  if (!found.videoFile && !found.soundFile && found.lyricsFile) {
+    const base = found.lyricsFile.replace(/\.[^./]+$/, "").toLowerCase();
+    for (const n of source.names()) {
+      if (!n.toLowerCase().startsWith(base + ".")) continue;
+      const ext = n.slice(base.length).toLowerCase();
+      if (VIDEO_EXTENSIONS.includes(ext)) found.videoFile = n;
+      else if (AUDIO_EXTENSIONS.includes(ext)) found.soundFile ??= n;
+    }
+  }
   return complete(source, found);
 }
 

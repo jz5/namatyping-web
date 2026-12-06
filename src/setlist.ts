@@ -68,14 +68,22 @@ export interface SetlistActions {
   loaded(): { title: string; source: FileSource; file: string; level?: number } | null;
   /** 前回順位と合計点数を消す（確かめてから） */
   clearRecords(): void;
+  /** 流している曲を、ランキングを出さずに終えて（採点はする）、次の曲を読み込む */
+  finishAndNext(next: SetlistItem | null): void;
 }
 
 /** セットリストの欄 */
 export class SetlistPanel {
   readonly list = new Setlist();
+  /** 使い方を手で開け閉めしたか（したら、自動では開かない） */
+  private stepsTouched = false;
   private readonly ol = document.createElement("ol");
   private readonly addButton: HTMLButtonElement;
   private readonly nextButton: HTMLButtonElement;
+  private readonly skipButton: HTMLButtonElement;
+  private readonly skipRow: HTMLElement;
+  private readonly nextInfo = document.createElement("p");
+  private readonly steps = document.createElement("details");
   private readonly totalButton: HTMLButtonElement;
   private readonly resetButton: HTMLButtonElement;
   private readonly totalInfo = document.createElement("p");
@@ -99,9 +107,37 @@ export class SetlistPanel {
       const next = this.list.next;
       if (next) this.actions.load(next);
     });
+    this.skipButton = button("stop", "終了して次の曲へ", () => this.actions.finishAndNext(this.list.next));
+    this.skipButton.className = "setlist-finish";
+    this.skipButton.title =
+      "終了して次の曲へ：この曲のランキングは出さずに終えて、次の曲を読み込みます。点数は採点して、通しの合計に入れます。最後に「通しのランキングを表示」で、まとめてランキングを出せます";
+    this.nextInfo.className = "setlist-next";
+    this.skipRow = row(this.skipButton);
     const empty = document.createElement("p");
     empty.className = "setlist-empty";
-    empty.textContent = "曲を読み込んで「今の曲を追加」を押すと、ここに並びます。ページを読み込み直すと消えます。";
+    empty.textContent = "まだ曲がありません。ページを読み込み直すと消えます。";
+
+    // 手順（曲がないときは開いておく）
+    const summary = document.createElement("summary");
+    summary.textContent = "使い方";
+    const ol = document.createElement("ol");
+    ol.className = "setlist-steps";
+    for (const t of [
+      "流す曲を順に読み込み、そのつど「今の曲を追加」を押す",
+      "1 曲目の曲名を押して読み込み、「開始」",
+      "曲が終わったら「終了」。ランキングが出る",
+      "「次の曲を読み込む」→「開始」をくり返す",
+      "最後に「通しのランキングを表示」で、全曲の合計点数のランキング",
+    ]) {
+      const li = document.createElement("li");
+      li.textContent = t;
+      ol.append(li);
+    }
+    const note = document.createElement("small");
+    note.textContent =
+      "曲ごとのランキングを出さずに続けるときは、3・4 の代わりに、曲の再生中に出る「終了して次の曲へ」を押します。点数は合計に入るので、最後に通しのランキングでまとめて発表できます。";
+    this.steps.append(summary, ol, note);
+    this.steps.className = "setlist-help";
 
     const totalHead = document.createElement("h3");
     totalHead.textContent = "通しのランキング";
@@ -111,7 +147,8 @@ export class SetlistPanel {
     this.resetButton = button("trash", "記録をクリア", () => this.actions.clearRecords());
     this.resetButton.title = "記録をクリア：前回順位と、通しの合計点数を消します";
 
-    root.replaceChildren(h, this.ol, empty, row(this.addButton, this.nextButton), totalHead, this.totalInfo, row(this.totalButton), row(this.resetButton));
+    root.replaceChildren(h, this.steps, this.ol, empty, row(this.addButton, this.nextButton), this.nextInfo, this.skipRow, totalHead, this.totalInfo, row(this.totalButton), row(this.resetButton));
+    summary.addEventListener("click", () => (this.stepsTouched = true));
     game.on("state", () => this.render());
     game.on("lyrics", () => this.render());
     game.on("ranking", () => this.render());
@@ -134,7 +171,11 @@ export class SetlistPanel {
         const load = document.createElement("button");
         load.type = "button";
         load.className = "setlist-title";
-        load.textContent = item.title || item.file;
+        // 曲名は長ければ … で切り、難易度は右端にいつも見せる
+        const name = document.createElement("span");
+        name.className = "setlist-name";
+        name.textContent = item.title || item.file;
+        load.append(name);
         if (item.level) {
           const lv = document.createElement("span");
           lv.className = "setlist-level";
@@ -142,7 +183,7 @@ export class SetlistPanel {
           lv.title = `難易度 ${item.level}（5 段階）`;
           load.append(lv);
         }
-        load.title = "この曲を読み込みます";
+        load.title = `${item.title || item.file}\nこの曲を読み込みます`;
         load.disabled = busy;
         load.addEventListener("click", () => this.actions.load(item));
         const up = iconButton("chevronUp", "上へ", i === 0, () => {
@@ -166,6 +207,12 @@ export class SetlistPanel {
     const loaded = this.actions.loaded();
     this.addButton.disabled = !loaded || this.list.items.some((i) => i.source === loaded.source && i.file === loaded.file);
     this.nextButton.disabled = busy || !this.list.next;
+    this.skipRow.hidden = !busy;
+    this.skipButton.lastChild!.textContent = this.list.next ? "終了して次の曲へ" : "ランキングなしで終了";
+    const next = this.list.next;
+    this.nextInfo.textContent = next ? `次の曲：${next.title || next.file}` : this.list.items.length > 0 && this.list.current ? "これが最後の曲です" : "";
+    this.nextInfo.hidden = this.nextInfo.textContent === "";
+    if (!this.stepsTouched) this.steps.open = this.list.items.length === 0;
     const people = [...g.members.values()].filter((m) => m.totalScore > 0).length;
     this.totalInfo.textContent = g.songsInTotal > 0 ? `${g.songsInTotal} 曲・${people} 人の合計` : "まだ曲を流していません";
     this.totalButton.disabled = busy || people === 0;

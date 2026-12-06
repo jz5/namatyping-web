@@ -2,10 +2,11 @@
  * ブラウザの中の保存場所（IndexedDB。Web 版で追加）
  *   - sounds：差し替えた効果音（src/sounds.ts）
  *   - records：曲ごとの点数の記録（src/records.ts）
+ *   - plays：1 曲ごとの採点結果の控え（src/plays.ts）
  */
 const DB_NAME = "namatyping";
-const VERSION = 2;
-export const STORES = ["sounds", "records"] as const;
+const VERSION = 3;
+export const STORES = ["sounds", "records", "plays"] as const;
 export type StoreName = (typeof STORES)[number];
 
 export function openDb(): Promise<IDBDatabase> {

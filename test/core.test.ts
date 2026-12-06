@@ -101,6 +101,18 @@ describe("採点とランキング", () => {
     expect(game.messages).toContain("3: Good! あい かたかな");
   });
 
+  it("上位 3 人は、最後の歌詞の設定した割合だけ手前から隠す（Web 版で追加）", () => {
+    const { game, player } = setup();
+    const last = Math.max(...game.lyrics!.lines.map((l) => l.timePosition));
+    game.updateSettings({ liveTopHideRatio: 0.2 });
+    player.position = last * 0.79;
+    expect(game.liveTopVisible).toBe(true);
+    player.position = last * 0.81;
+    expect(game.liveTopVisible).toBe(false);
+    game.updateSettings({ liveTopHideRatio: 0 });
+    expect(game.liveTopVisible).toBe(true);
+  });
+
   it("コメントでないお知らせ（アプリ名とバージョン）には番号を付けない（Web 版で変更）", () => {
     const { game } = setup();
     game.showVersionInformation();
@@ -184,13 +196,13 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
     const events: string[] = [];
     for (const e of ["rankingStart", "reveal", "rankingEnd"] as const) game.on(e, () => events.push(e === "reveal" ? `reveal:${game.lastRevealed!.id}` : e));
     /** 1 曲遊ぶ。comments は [ユーザー ID, コメント] */
-    const playSong = (comments: [string, string][]) => {
+    const playSong = (comments: [string, string][], display = true) => {
       game.play();
       t += 10000;
       player.position = 10;
       game.tick();
       comments.forEach(([id, content], i) => game.receiveComment({ no: i + 1, userId: id, content, source: ChatSource.General }));
-      game.stop();
+      game.stop(display);
       for (let i = 0; i < 20; i++) {
         t += 1000;
         game.tick();
@@ -251,6 +263,24 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
     expect(game.displayRank(b)).toBe(1);
     expect(game.displayScore(a)).toBe(a.totalScore);
     expect(game.songResults.map((u) => u.id)).toEqual(song);
+  });
+
+  it("ランキングを出さずに終えても、採点して通しの合計に入る（セットリストで最後にまとめて出す）", () => {
+    const { game, events, playSong } = setup();
+    let scored = 0;
+    game.on("songScored", () => scored++);
+    playSong([["a", "hello worlds"]], false);
+    expect(events).toEqual([]);
+    expect(scored).toBe(1);
+    expect(game.rankedUsers).toHaveLength(0);
+    expect(game.songResults.map((u) => [u.id, u.rank])).toEqual([["a", 1]]);
+    playSong([["a", "hello"], ["b", "hello worlds"]], false);
+    expect(game.songsInTotal).toBe(2);
+    const a = game.members.get("a")!;
+    expect(a.totalScore).toBeGreaterThan(game.members.get("b")!.totalScore);
+    game.showTotalRanking();
+    expect(events).toEqual(["rankingStart"]);
+    expect(game.displayRank(a)).toBe(1);
   });
 
   it("記録をクリアすると前回順位と合計点数が消え、今の曲の点数と順位は残る", () => {

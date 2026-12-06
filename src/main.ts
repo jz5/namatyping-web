@@ -9,16 +9,17 @@ import { ControlPanel } from "./controlPanel";
 import { applyIcons } from "./icons";
 import { installBalloons, setTip } from "./balloon";
 import { cupSvg, rankChangeElement } from "./rankBadge";
-import { SetlistPanel } from "./setlist";
+import { SetlistPanel, type SetlistItem } from "./setlist";
 import { indexedDbStore, SOUND_IDS, SOUND_LABELS, SoundBoard, type SoundId } from "./sounds";
 import { DEMO_LABEL, DEMO_RESULTS_KEY, DEMO_RESULTS_PATH, demoFiles, DemoRun } from "./demo";
 import { ResultsWindow } from "./resultsWindow";
+import { DEMO_PROGRAM, indexedDbPlays, playFileName, playsFile, type PlayEntry, type PlayLog } from "./plays";
 import { applyPlay, exportRecords, indexedDbRecords, mergeRecords, parseRecordsFile, type RecordStore } from "./records";
 import { songKey, stars } from "./core/songInfo";
 import { FontCatalog, FontPicker } from "./fontPicker";
 import { sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
 import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
-import { findCandidates, loadLyrics, readLyricsFiles, type Lyrics } from "./core/lyrics";
+import { AUDIO_EXTENSIONS, findCandidates, loadLyrics, readLyricsFiles, VIDEO_EXTENSIONS, type Lyrics } from "./core/lyrics";
 import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
 import { formatTime, linesWithoutBlank } from "./core/text";
 import { CommentReceiver, CommentSource, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
@@ -104,25 +105,61 @@ setInterval(() => {
 
 let receiver: CommentReceiver | null = null;
 let connectedProgram = ""; // 接続中の番組 ID（表示用）
+let connectedProgramTitle = ""; // 接続中の番組のタイトル（採点結果の控えに残す）
 let connecting = false;
 let loggedIn = false;
 let injectedNo = -1; // 入力したコメントの番号（負の数で減らしていく）
+
+// ---- 画面を縮めて並べる（Web 版で追加） ----
+// ウィンドウの幅（高さ）が足りないときは、セットリスト・操作パネルを画面の下に回さず、画面を縮めて横に並べる。
+// 配信用ウィンドウ・最前面では、いつも原寸。
+function fitScreen(): void {
+  screenHome.style.zoom = "";
+  const note = $("screen-scale-note");
+  note.hidden = true;
+  if (stage.classList.contains("popped") || !screenHome.firstElementChild) return;
+  const cs = getComputedStyle(stage);
+  const gap = parseFloat(cs.columnGap) || 0;
+  const panels = [...stage.querySelectorAll<HTMLElement>(":scope > aside:not([hidden])")];
+  const availW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - panels.reduce((w, p) => w + p.offsetWidth + gap, 0);
+  const availH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 24; // 下の注意書きの分
+  const { width, height } = screen.outerSize;
+  const z = Math.min(1, availW / width, availH / height);
+  if (z >= 1) return;
+  const zoom = Math.max(0.25, Math.floor(z * 100) / 100);
+  screenHome.style.zoom = String(zoom);
+  note.textContent = `画面を ${Math.round(zoom * 100)}% に縮めて表示しています。配信用ウィンドウでは原寸で映ります`;
+  note.hidden = false;
+}
+const fitObserver = new ResizeObserver(() => fitScreen());
+fitObserver.observe(stage);
+for (const p of stage.querySelectorAll(":scope > aside")) fitObserver.observe(p);
+new MutationObserver(() => fitScreen()).observe(stage, { attributes: true, attributeFilter: ["class"] });
 
 game.on("settings", () => {
   saveSettings(game.settings);
   broadcast.fit();
   renderSettings();
+  fitScreen();
 });
 game.on("state", () => {
   renderButtons();
   void updateWakeLock();
 });
 game.on("status", () => ($("status").textContent = game.statusMessage));
+/**
+ * 配信用ウィンドウのタイトルとアドレス欄に出す文字。設定で決めた文字（{曲名} は今の曲名に置き換える）。
+ * 決めていなければ、タイトルは曲名で、アドレス欄はそのまま
+ */
+function updateBroadcastCaption(): void {
+  const custom = game.settings.broadcastCaption.trim().replaceAll("{曲名}", game.lyricTitle);
+  broadcast.setCaption(custom || game.lyricTitle || APP_TITLE, custom);
+}
 game.on("lyrics", () => {
-  const title = game.lyricTitle || APP_TITLE;
   document.title = game.lyricTitle ? `${game.lyricTitle} - ${APP_TITLE}` : `${APP_TITLE} Web 版`;
-  broadcast.setTitle(title);
+  updateBroadcastCaption();
 });
+game.on("settings", updateBroadcastCaption);
 
 // 配信用ウィンドウが前面のとき、このページのタイマーは間引かれることがあるので、両方から進める
 setInterval(() => game.tick(), 100);
@@ -187,6 +224,7 @@ async function connect(): Promise<void> {
         game.setConnected(connected);
         if (connected) {
           connectedProgram = lv;
+          connectedProgramTitle = program.title ?? "";
           game.setStatus(`接続しました: ${lv}`);
         } else if (receiver === r) {
           receiver = null;
@@ -316,7 +354,7 @@ async function loadSong(source: FileSource, name: string): Promise<boolean> {
   if (!(await applyLyrics(lyrics))) return false;
   loadedSong = { title: lyrics.title, source, file: name };
   setlist.loaded(source, name);
-  if (!message) game.setStatus(`読み込みました: ${lyrics.title}`);
+  game.setStatus(message || `読み込みました: ${lyrics.title}`);
   return true;
 }
 
@@ -326,26 +364,98 @@ const setlist = new SetlistPanel(game, $("setlist-panel"), {
   load: (item) => void loadSong(item.source, item.file),
   loaded: () => (loadedSong ? { ...loadedSong, level: game.difficulty?.level } : null),
   clearRecords: () => void clearRecords(),
+  finishAndNext: (next) => void finishAndNext(next),
 });
 
+/** 曲を終えて、ランキングは出さずに次の曲を読み込む（セットリスト。最後に通しのランキングだけ出すとき） */
+async function finishAndNext(next: SetlistItem | null): Promise<void> {
+  if (!game.playing) return;
+  const title = game.lyricTitle;
+  game.stop(false);
+  renderButtons();
+  const done = `「${title}」の採点を済ませました（ランキングは出していません。点数は通しの合計に入ります）。`;
+  if (!next) {
+    game.setStatus(done + "最後の曲です。「通しのランキングを表示」で、合計点数のランキングを出せます");
+    return;
+  }
+  // 読み込めなかったときは、読み込みのお知らせ（理由）を残す
+  if (await loadSong(next.source, next.file)) game.setStatus(done + `次の曲「${next.title || next.file}」を読み込みました`);
+}
+
 async function applyLyrics(lyrics: Lyrics): Promise<boolean> {
-  const media = await lyrics.source.get((lyrics.videoFile ?? lyrics.soundFile)!);
-  const image = lyrics.imageFile ? await lyrics.source.get(lyrics.imageFile) : null;
-  if (!media) {
-    game.setStatus("動画またはサウンドファイルを読み込めません");
+  game.setStatus(`読み込んでいます: ${lyrics.title}`);
+  const found = await findPlayableMedia(lyrics);
+  if ("error" in found) {
+    // 再生できない曲は読み込まない（今の曲はそのまま）
+    game.setStatus(found.error);
     return false;
   }
+  const { file: media, isVideo } = found;
+  const image = lyrics.imageFile ? await lyrics.source.get(lyrics.imageFile) : null;
   game.load(lyrics);
   void refreshSongRecord();
   screen.setImage(image);
   mediaName = media.name;
-  mediaIsVideo = !!lyrics.videoFile;
+  mediaIsVideo = isVideo;
   player.load(media, mediaIsVideo);
   player.speed = Number($<HTMLInputElement>("speed").value);
   player.pause();
   player.seek(0);
   renderButtons();
   return true;
+}
+
+/**
+ * 曲の動画・音声のうち、このブラウザで再生できるものを探す（Web 版で追加）
+ * XML・LRC が指すファイルを先に、なければ同じ名前のほかの形式（変換した MP4 など）を試す。
+ * 実際に読み込んでみて、長さがわかれば再生できるとする。
+ */
+async function findPlayableMedia(lyrics: Lyrics): Promise<{ file: File; isVideo: boolean } | { error: string }> {
+  const candidates: { name: string; isVideo: boolean }[] = [];
+  const push = (name: string | undefined, isVideo: boolean) => {
+    if (name && !candidates.some((c) => c.name.toLowerCase() === name.toLowerCase())) candidates.push({ name, isVideo });
+  };
+  push(lyrics.videoFile, true);
+  push(lyrics.soundFile, false);
+  const base = lyrics.lyricsFile.replace(/\.[^./]+$/, "").toLowerCase();
+  for (const n of lyrics.source.names()) {
+    if (!n.toLowerCase().startsWith(base + ".")) continue;
+    const ext = n.slice(base.length).toLowerCase();
+    if (VIDEO_EXTENSIONS.includes(ext)) push(n, true);
+    else if (AUDIO_EXTENSIONS.includes(ext)) push(n, false);
+  }
+  const unplayable: string[] = [];
+  for (const c of candidates) {
+    const file = await lyrics.source.get(c.name);
+    if (!file) continue;
+    if (await canPlay(file)) return { file, isVideo: c.isVideo };
+    unplayable.push(file.name);
+  }
+  if (unplayable.length === 0) return { error: `「${lyrics.title}」の動画またはサウンドファイルが見つかりません。読み込みませんでした` };
+  return {
+    error: `「${unplayable.join("」「")}」はこのブラウザで再生できないため、読み込みませんでした。壊れていないか確かめてください。WMV・WMA などは MP4・MP3 に変換して、同じ名前で置いてください`,
+  };
+}
+
+/** ファイルを再生できるか（長さを読めるか）。8 秒で読めなければ、できないとする */
+function canPlay(file: File): Promise<boolean> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(url);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), 8000);
+    v.preload = "metadata";
+    v.muted = true;
+    v.addEventListener("loadedmetadata", () => done(Number.isFinite(v.duration) ? v.duration > 0 : true), { once: true });
+    v.addEventListener("error", () => done(false), { once: true });
+    v.src = url;
+  });
 }
 
 let mediaName = "";
@@ -647,7 +757,7 @@ async function openBroadcast(kind: BroadcastKind): Promise<void> {
     return;
   }
   try {
-    await broadcast.open(kind, game.lyricTitle || APP_TITLE);
+    await broadcast.open(kind);
   } catch (e) {
     game.setStatus(e instanceof Error ? e.message : String(e));
   }
@@ -733,6 +843,10 @@ settingsForm.addEventListener("input", (e) => {
   if (t.name === "bottomGridOpacity") $("opacity-value").textContent = Number(t.value).toFixed(2);
 });
 $("help").addEventListener("click", () => window.open("./help.html", "_blank", "noopener"));
+// 採点・記録ツール（別のタブ。play/records.html）
+for (const id of ["open-records-tool", "results-tool", "settings-records-tool"]) {
+  $(id).addEventListener("click", () => window.open("./records.html", "namatyping-records"));
+}
 $("settings").addEventListener("click", () => {
   fillSettingsForm();
   sizeCustomChosen = false;
@@ -1108,59 +1222,44 @@ function renderSoundList(): void {
 
 // ---- デモ（Web 版で追加） ----
 
-let demo: { run: DemoRun; speedBefore: number } | null = null;
+/** デモの曲を読み込んだときの、ダミーの参加者の人数（ほかの曲を読み込んでいれば使わない） */
+let demoCount = 8;
+/** 再生中のデモ。デモの曲を「開始」したときに作り、終了したら消す */
+let demoRun: DemoRun | null = null;
 const demoDialog = $<HTMLDialogElement>("demo-dialog");
 $("demo").addEventListener("click", () => {
-  $<HTMLButtonElement>("demo-start").disabled = game.playing;
+  $<HTMLButtonElement>("demo-start").disabled = game.playing || screen.countingDown;
   demoDialog.showModal();
 });
 $("demo-start").addEventListener("click", () => {
   demoDialog.close();
-  void startDemo(
-    Number($<HTMLSelectElement>("demo-count").value),
-    Number($<HTMLSelectElement>("demo-speed").value),
-  );
+  void loadDemo(Number($<HTMLSelectElement>("demo-count").value));
 });
 
-async function startDemo(count: number, speed: number): Promise<void> {
-  if (game.playing) return;
+/** デモの曲を読み込むだけ。始めるのは、ふだんと同じ「開始」 */
+async function loadDemo(count: number): Promise<void> {
+  if (game.playing || screen.countingDown) return;
   await openSource(sourceFromFiles(demoFiles(), DEMO_LABEL));
   if (!isDemoResult()) return;
-  // 音声の長さなどを読み終えてから始める
-  if (!player.hasAudio) {
-    await new Promise<void>((resolve) => {
-      screen.video.addEventListener("loadedmetadata", () => resolve(), { once: true });
-      setTimeout(resolve, 3000);
-    });
-  }
-  if (!player.hasAudio) {
-    game.setStatus("デモの曲を再生できませんでした");
-    return;
-  }
-  const run = new DemoRun(game, count);
-  run.start();
-  demo = { run, speedBefore: player.speed };
-  setSpeed(speed);
-  game.play();
-  screen.root.focus();
-  game.setStatus(`デモ：${count} 人の参加者が打っています（ニコニコには接続していません）`);
+  demoCount = count;
+  game.setStatus(`デモの曲を読み込みました。「開始」を押すと、ダミーの参加者 ${count} 人が歌詞を打ちます（ニコニコには接続しません）`);
 }
 
-setInterval(() => {
-  if (!demo || !game.playing) return;
-  // 最後の参加者が打ち終えたら、終了してランキングを出す
-  if (demo.run.tick(player.position)) game.stop();
-}, 50);
-
 game.on("state", () => {
-  if (!demo || game.playing) return;
-  // 終了した（自動でも、手で押しても）
-  // 採点結果は自動では開かない（ふだんの曲と同じ。配信に映るものは配信者が選んで出す）
-  const { speedBefore } = demo;
-  demo = null;
-  setSpeed(speedBefore);
-  game.setStatus("デモが終わりました。「採点結果」で、ふだんと同じ結果の画面を見られます");
+  if (game.playing && !demoRun && isDemoResult()) {
+    // デモの曲を開始した（何回目でも）。参加者は曲の位置に合わせて打つ
+    demoRun = new DemoRun(game, demoCount);
+    demoRun.start();
+    game.setStatus(`デモ：${demoCount} 人の参加者が打っています（ニコニコには接続していません）`);
+  } else if (!game.playing && demoRun) {
+    // 終了した。採点結果は自動では開かない（ふだんの曲と同じ。配信に映るものは配信者が選んで出す）
+    demoRun = null;
+    game.setStatus("デモが終わりました。「採点結果」で、ふだんと同じ結果の画面を見られます");
+  }
 });
+setInterval(() => {
+  if (demoRun && game.playing) demoRun.tick(player.position);
+}, 50);
 $("show-qr").addEventListener("click", () => {
   if (!published) return;
   const show = !screen.resultsQrShown;
@@ -1305,22 +1404,93 @@ async function recordPlay(force = false): Promise<void> {
   const results = snapshot.filter((u) => !isInjectedUser(u.id)).map((u) => ({ userId: u.id, name: u.name, score: u.score }));
   if (results.length === 0) return;
   recordedResults = snapshot;
+  // 待っている間に次の曲を読み込むことがある（セットリストの「終了して次の曲へ」）ので、曲名は先に取る
+  const title = game.lyricTitle;
   try {
     const before = await records.get(key);
-    const { record, outcomes } = applyPlay(before, { key, title: game.lyricTitle }, results, new Date().toISOString());
+    const { record, outcomes } = applyPlay(before, { key, title }, results, new Date().toISOString());
     await records.put(record);
+    if (game.songKey !== key) return;
     game.setRecordOutcomes(outcomes);
     game.setSongRecord(key, record.best ? { name: record.best.name, score: record.best.score, plays: record.plays } : null);
   } catch (e) {
     game.setStatus(`点数を記録できませんでした（${e instanceof Error ? e.message : String(e)}）`);
   }
 }
-game.on("rankingStart", () => {
-  if (game.rankingKind === "song") void recordPlay();
+game.on("songScored", () => {
+  void recordPlay();
+  void savePlay();
 });
 game.on("state", () => {
   if (game.playing) recordedResults = null;
 });
+
+// ---- 1 曲ごとの採点結果の控え（Web 版で追加。src/plays.ts） ----
+
+const plays = typeof indexedDB === "undefined" ? null : indexedDbPlays();
+/** 今流している（最後に流した）曲の控え。曲を流し始めるたびに作り直す */
+let currentPlay: { id: string; startedAt: string; downloaded: boolean } | null = null;
+let wasPlaying = false;
+game.on("state", () => {
+  if (game.playing && !wasPlaying) {
+    const now = new Date();
+    currentPlay = { id: `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, startedAt: now.toISOString(), downloaded: false };
+  }
+  wasPlaying = game.playing;
+});
+
+/** 曲のランキングを出すときに、採点結果を控える（番組に接続して遊んだ曲と、デモ）。同じ回は上書きする */
+async function savePlay(force = false): Promise<void> {
+  const cur = currentPlay;
+  if (!plays || !cur || !game.settings.savePlays) return;
+  const demo = isDemoResult();
+  if (!force && !demo && !(receiver && game.connected)) return;
+  const results: PlayEntry[] = game.songResults
+    .filter((u) => !isInjectedUser(u.id))
+    .map((u) => {
+      const count = (r: Rating) => u.scoringResults.filter((s) => s.rating === r).length;
+      return {
+        rank: u.rank,
+        userId: u.id,
+        name: u.name,
+        score: u.score,
+        great: count(Rating.Great),
+        good: count(Rating.Good),
+        skip: count(Rating.Skip),
+        none: count(Rating.None),
+      };
+    });
+  if (results.length === 0) return;
+  const log: PlayLog = {
+    id: cur.id,
+    startedAt: cur.startedAt,
+    savedAt: new Date().toISOString(),
+    programId: demo ? DEMO_PROGRAM : receiver && game.connected ? connectedProgram : "",
+    programTitle: demo ? "デモ" : receiver && game.connected ? connectedProgramTitle : "",
+    songKey: game.songKey,
+    title: game.lyricTitle,
+    level: game.difficulty?.level ?? null,
+    results,
+  };
+  try {
+    await plays.put(log);
+  } catch (e) {
+    game.setStatus(`採点結果を控えられませんでした（${e instanceof Error ? e.message : String(e)}）`);
+    return;
+  }
+  if (game.settings.downloadPlays && !cur.downloaded) {
+    cur.downloaded = true;
+    downloadJson(playsFile([log], log.savedAt), playFileName(log));
+  }
+}
+
+function downloadJson(data: unknown, name: string): void {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 async function renderRecordsSummary(): Promise<void> {
   const all = records ? await records.all().catch(() => []) : [];
@@ -1361,7 +1531,7 @@ $("records-clear").addEventListener("click", async () => {
   if (!records) return;
   const ok = await confirmAction(
     "曲ごとの記録をすべて消しますか？",
-    "すべての曲の、参加者の自己ベスト・この曲の最高点・最近の点数を消します。消した記録は元に戻せません。念のため、先に「書き出す」で控えを取っておくこともできます。",
+    "すべての曲の、参加者の自己ベスト・この曲の最高点・最近の点数を消します。消した記録は元に戻せません。先に「バックアップを書き出す」で、ファイルに残しておくこともできます。",
     "すべて消す",
   );
   if (!ok) return;
@@ -1371,4 +1541,11 @@ $("records-clear").addEventListener("click", async () => {
   game.setStatus("曲ごとの記録を消しました");
 });
 
-if (import.meta.env.DEV) Object.assign(window, { __nt: { game, screen, broadcast, player, recordPlay } });
+if (import.meta.env.DEV) Object.assign(window, { __nt: { game, screen, broadcast, player, recordPlay, savePlay } });
+
+// ---- ページを離れる前の確認（Web 版で追加） ----
+// 戻る・閉じる・再読み込みで、番組への接続や、今回の通しの成績・配信用ウィンドウが消えてしまうのを防ぐ。
+// 文言はブラウザが決める（ページからは変えられない）
+window.addEventListener("beforeunload", (e) => {
+  if (game.connected || game.playing || screen.countingDown || broadcast.isOpen || game.hasRecords) e.preventDefault();
+});

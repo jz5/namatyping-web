@@ -28,6 +28,9 @@ export default {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
 
+    // 配信用ウィンドウのアドレス欄に文字を出すためのパス（/play/screen/〈文字〉）。読み込み直したときも同じページを返す
+    if (request.method === "GET" && url.pathname.startsWith("/play/screen/")) return env.ASSETS.fetch(new URL("/play/screen", url));
+
     // 採点結果の公開
     // デモの見本のページ。結果はブラウザの中にあり、サーバーには読みに来ない（src/demo.ts）
     if (route === "GET /play/r/demo") return results.page(request, env);
