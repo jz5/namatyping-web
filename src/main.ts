@@ -483,7 +483,9 @@ function saveSetlist(): void {
 
 /**
  * すでにセットリストや読み込み済みの曲にあるものと同じフォルダなら、その FileSource を使う。
- * セットリストは FileSource が同じかどうかで重複を見るので、同じフォルダを 2 回足しても重ならないようにする
+ * セットリストは FileSource が同じかどうかで重複を見るので、同じフォルダを 2 回足しても重ならないようにする。
+ * ただし FileSource のファイル一覧は作ったときのものなので、そのあとフォルダの中身が変わっていたら新しいほうを使う
+ * （曲を足したフォルダを開き直したときに、新しい曲が候補に出るように）
  */
 async function reuseKnownSources(sources: FileSource[]): Promise<FileSource[]> {
   const known = [...new Set([...setlist.list.items.map((i) => i.source), ...(loadedSong ? [loadedSong.source] : [])])].filter((s) => s.dirHandle);
@@ -492,7 +494,7 @@ async function reuseKnownSources(sources: FileSource[]): Promise<FileSource[]> {
     let same: FileSource | undefined;
     if (source.dirHandle) {
       for (const k of known) {
-        if (await k.dirHandle!.isSameEntry(source.dirHandle).catch(() => false)) {
+        if (sameNames(k, source) && (await k.dirHandle!.isSameEntry(source.dirHandle).catch(() => false))) {
           same = k;
           break;
         }
@@ -501,6 +503,13 @@ async function reuseKnownSources(sources: FileSource[]): Promise<FileSource[]> {
     out.push(same ?? source);
   }
   return out;
+}
+
+/** 2 つの FileSource のファイル一覧が同じか（大文字・小文字は区別しない） */
+function sameNames(a: FileSource, b: FileSource): boolean {
+  const x = a.names().map((n) => n.toLowerCase()).sort();
+  const y = b.names().map((n) => n.toLowerCase()).sort();
+  return x.length === y.length && x.every((n, i) => n === y[i]);
 }
 
 /** フォルダ（および直下のサブフォルダ）から曲を探してセットリストにまとめて追加する */
