@@ -4,6 +4,7 @@
  * 結果は /play/api/results/<ID> から読む。名前などは参加者が入れた文字なので、必ず textContent で出す。
  */
 import "./results.css";
+import { cupSvg, rankChangeElement } from "./rankBadge";
 
 interface Entry {
   rank: number | null;
@@ -75,8 +76,40 @@ function showDetail(entry: Entry, row: HTMLTableRowElement): void {
       return tr;
     }),
   );
+  // X にポストする文（打った言葉は入れない）。デモの見本は公開していないので出さない
+  const share = $("share-x") as HTMLAnchorElement;
+  share.hidden = isDemo;
+  if (!isDemo) {
+    const text = `「${current?.title ?? ""}」で ${entry.rank ?? "-"} 位・${entry.score} 点でした！ #ニコ生タイピング`;
+    share.href = `https://x.com/intent/post?${new URLSearchParams({ text, url: location.href })}`;
+  }
   $("detail-section").scrollIntoView({ behavior: "smooth", block: "start" });
 }
+
+/** 名前の比べ方：全角・半角、大文字・小文字、ひらがな・カタカナを区別しない */
+export function normalizeName(s: string): string {
+  return s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/\s+/g, "");
+}
+
+/** 名前で絞り込む。1 人に絞れたら、その人の判定を出す */
+function filterByName(query: string): void {
+  const q = normalizeName(query);
+  const rows = [...document.querySelectorAll<HTMLTableRowElement>("#ranking tr")];
+  let shown = 0;
+  rows.forEach((tr, i) => {
+    const hit = q === "" || normalizeName(current!.ranking[i].name).includes(q);
+    tr.hidden = !hit;
+    if (hit) shown++;
+  });
+  $("search-count").textContent = q === "" ? "" : shown === 0 ? "見つかりません" : `${shown} 人`;
+}
+
+let current: Results | null = null;
+let isDemo = false;
 
 /** デモの見本（/play/r/demo）。結果はサーバーではなく、このブラウザに置いたものを読む（src/demo.ts） */
 const DEMO_ID = "demo";
@@ -107,6 +140,10 @@ async function main(): Promise<void> {
     $("message").textContent = data;
     return;
   }
+  current = data;
+  isDemo = id === DEMO_ID;
+  const search = $("name-search") as HTMLInputElement;
+  search.addEventListener("input", () => filterByName(search.value));
   if (id === DEMO_ID) {
     $("demo-banner").hidden = false;
     $("expiry-note").hidden = true;
@@ -125,6 +162,11 @@ async function main(): Promise<void> {
       button.addEventListener("click", () => showDetail(e, tr));
       nameCell.append(button);
       tr.append(cell(e.rank === null ? "" : `${e.rank} 位`), nameCell, cell(e.score, "num"), cell(e.previousRank, "num"), cell(e.totalScore, "num"));
+      // 1〜3 位のカップと、前回順位と比べた上がり下がり
+      const cup = cupSvg(e.rank);
+      if (cup) tr.cells[0].prepend(cup);
+      const change = rankChangeElement(e.rank, e.previousRank);
+      if (change) tr.cells[3].append(" ", change);
       return tr;
     }),
   );

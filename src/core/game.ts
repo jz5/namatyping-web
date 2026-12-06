@@ -7,11 +7,13 @@
  * 両方のウィンドウから tick() を呼べるようにしている（何度呼んでもよい）。
  */
 import type { LyricLine, Lyrics } from "./lyrics";
+import type { PlayOutcome } from "../records";
+import { difficulty, type Difficulty } from "./songInfo";
 import { DEFAULT_SETTINGS, LIMITS, type Settings } from "./settings";
 import { roundHalfEven, toHiragana, toLyricsWords } from "./text";
 
 export const APP_TITLE = "ニコ生タイピング";
-export const APP_VERSION = "Web 0.1.0";
+export const APP_VERSION = "Web 0.2.0";
 
 /** コメントの送り主の種類（ニコ生の premium 属性の値） */
 export enum ChatSource {
@@ -67,10 +69,14 @@ export class User {
   rank: number | null = null;
   previousRank: number | null = null;
   private _totalScore = 0;
+  /** 次の曲で、今の順位を前回順位にするか（記録をクリアしたら、しない） */
+  private keepRank = true;
   lyricsIndex = 0;
   lyricsSubIndex = 0;
   recentCommentAt = 0;
   readonly scoringResults: ScoringResult[] = [];
+  /** この曲の記録と比べた結果（Web 版で追加。記録しないときは null） */
+  record: PlayOutcome | null = null;
 
   constructor(readonly id: string) {}
 
@@ -91,8 +97,21 @@ export class User {
     this.normalizedScore = maxScore > 0 ? roundHalfEven((this.rawScore / maxScore) * 1000) : 0;
   }
 
+  /**
+   * 前回順位と通しの合計点数を消す（Web 版で追加）
+   * 今の曲の順位と点数は残す。次の曲からは、前回順位も合計点数もなしで数え直す。
+   */
+  clearRecords(): void {
+    this.previousRank = null;
+    this.keepRank = false;
+    // 次の曲を始めると、今の曲の点数が足されて 0 になる
+    this._totalScore = -this.normalizedScore;
+  }
+
   reset(): void {
-    this.previousRank = this.rank;
+    this.record = null;
+    this.previousRank = this.keepRank ? this.rank : null;
+    this.keepRank = true;
     this.rank = null;
     this._totalScore += this.normalizedScore;
     this.rawScore = 0;
@@ -136,7 +155,11 @@ export type GameEvent =
   | "ranking"
   | "state" // playing・loaded・connected
   | "status"
-  | "settings";
+  | "settings"
+  | "rankingStart" // ランキングを出し始めた（Web 版で追加。演出に使う）
+  | "reveal" // 1 人出した。lastRevealed がその人
+  | "rankingEnd" // 全員を出し終えた
+  | "live"; // プレイ中の点数・参加人数が変わった（Web 版で追加）
 
 export class Game {
   settings: Settings;
@@ -145,7 +168,10 @@ export class Game {
 
   readonly messages: string[] = [];
   readonly recentLyrics: RecentLyric[] = [];
+  /** 画面のランキングに出した人（1 人ずつ増える） */
   readonly rankedUsers: User[] = [];
+  /** 曲の採点結果（順位順の全員）。通しのランキングを出しても変わらない。採点結果のダイアログと公開に使う（Web 版で追加） */
+  readonly songResults: User[] = [];
   readonly members = new Map<string, User>();
 
   playing = false;
@@ -159,6 +185,22 @@ export class Game {
   /** お手本モード（Windows 版でも画面からは切り替えられない） */
   isExampleMode = false;
   showOtherMessages = false;
+  /** 表示中のランキングの種類。total は何曲か通した合計点数のランキング（Web 版で追加） */
+  rankingKind: "song" | "total" = "song";
+  /** 合計点数に入っている曲の数（Web 版で追加） */
+  songsInTotal = 0;
+  /** 読み込んでから曲を流したか（Web 版で追加。流す前だけ、曲の紹介を画面に出す） */
+  playedSinceLoad = false;
+  /** 曲の難易度（Web 版で追加） */
+  difficulty: Difficulty | null = null;
+  /** 曲を見分けるキー（Web 版で追加。歌詞のハッシュ。読み込んだあと少しして決まる） */
+  songKey: string | null = null;
+  /** この曲の記録の最高点（Web 版で追加。記録がなければ null） */
+  songBest: { name: string; score: number; plays: number } | null = null;
+  private totalRanks = new Map<User, number>();
+  private commentTimes: number[] = [];
+  /** ランキングでいちばん最近出した人 */
+  lastRevealed: User | null = null;
 
   private lyricsIndex = 0;
   private lyricTimerActive = false;
@@ -233,6 +275,10 @@ export class Game {
     this.lyrics = lyrics;
     this.lyricTitle = lyrics.title;
     this.loaded = true;
+    this.playedSinceLoad = false;
+    this.difficulty = difficulty(lyrics);
+    this.songKey = null;
+    this.songBest = null;
     this.emit("lyrics");
     this.emit("state");
   }
@@ -243,15 +289,20 @@ export class Game {
     this.startAt = this.now();
     this.truncateOldMessages(LIMITS.recentMessagesCount);
     this.rankedUsers.length = 0;
+    this.songResults.length = 0;
     this.rankingQueue = [];
     this.nextRankingAt = null;
     this.player.seek(0);
     this.player.play();
     this.playing = true;
+    this.playedSinceLoad = true;
+    this.rankingKind = "song";
+    this.songsInTotal++;
     this.lyricTimerActive = true;
     for (const m of this.members.values()) m.reset();
     this.emit("ranking");
     this.emit("state");
+    this.emit("live");
   }
 
   stop(): void {
@@ -299,6 +350,7 @@ export class Game {
   /** コメントを受け取る（受信したコメントと、動作確認・一人プレイ用に入力したコメントの両方） */
   receiveComment(c: GameComment): void {
     if (c.source !== ChatSource.Broadcaster && c.source !== ChatSource.General && c.source !== ChatSource.Premium) return;
+    this.commentTimes.push(this.now());
 
     const pattern = this.settings.displayCommentPattern.trim();
     if (this.settings.showFilteredMessages && (pattern === "" || c.content.startsWith(pattern))) {
@@ -318,6 +370,42 @@ export class Game {
     if (this.playing) this.typing(c);
 
     if (this.showOtherMessages) this.addMessage(c.no, c.content, MessageKind.Other);
+    if (this.playing) this.emit("live");
+  }
+
+  /** この 1 分間に受け取ったコメントの数（Web 版で追加。コメントが届いているかを見る目安） */
+  get commentsPerMinute(): number {
+    const since = this.now() - 60000;
+    while (this.commentTimes.length > 0 && this.commentTimes[0] < since) this.commentTimes.shift();
+    return this.commentTimes.length;
+  }
+
+  /** 今の曲でコメントした人の数（Web 版で追加） */
+  get participantCount(): number {
+    let n = 0;
+    for (const m of this.members.values()) if (m.recentCommentAt >= this.startAt) n++;
+    return n;
+  }
+
+  /**
+   * プレイ中の上位 count 人（Web 版で追加）。点数は曲全体を 1000 点としたときの、いまの点数。
+   * 同じ点数なら同じ順位。点数が 0 の人は出さない。
+   */
+  liveTop(count: number): { user: User; rank: number; score: number }[] {
+    const max = this.maxScore();
+    const list = [...this.members.values()]
+      .filter((m) => m.recentCommentAt >= this.startAt && m.rawScore > 0)
+      .filter((m) => !(this.isExampleMode && m.premium === ChatSource.Broadcaster))
+      .map((user) => ({ user, rank: 0, score: max > 0 ? Math.round((user.rawScore / max) * 1000) : 0 }))
+      .sort((a, b) => b.score - a.score);
+    list.forEach((e, i) => (e.rank = i > 0 && list[i - 1].score === e.score ? list[i - 1].rank : i + 1));
+    return list.slice(0, count);
+  }
+
+  private maxScore(): number {
+    let max = 0;
+    for (const l of this.lyrics?.lines ?? []) for (const y of l.yomi) max += y.length * 3;
+    return max;
   }
 
   /** 「@名前」「@名前 [e]」で名前と設定を登録する */
@@ -483,11 +571,11 @@ export class Game {
   showRanking(): void {
     const lyrics = this.lyrics;
     if (!lyrics) return;
+    this.rankingKind = "song";
     this.rankedUsers.length = 0;
     this.rankingQueue = [];
 
-    let maxScore = 0;
-    for (const l of lyrics.lines) for (const y of l.yomi) maxScore += y.length * 3;
+    const maxScore = this.maxScore();
 
     const ids = this.settings.highlightUsers.split(",").map((id) => id.trim());
     for (const [id, m] of this.members) m.highlighted = ids.includes(id);
@@ -514,6 +602,7 @@ export class Game {
       prevScore = m.normalizedScore;
       index++;
     }
+    this.songResults.splice(0, this.songResults.length, ...this.rankingQueue);
     if (this.reverseRank) this.rankingQueue.reverse();
 
     let spanSeconds = 1;
@@ -536,6 +625,77 @@ export class Game {
     this.rankingSpanMs = spanSeconds * 1000;
     this.nextRankingAt = this.now() + this.rankingSpanMs;
     this.emit("ranking");
+    this.emit("rankingStart");
+  }
+
+  /** 画面に出す順位（通しのランキングでは合計点数の順位） */
+  displayRank(u: User): number | null {
+    return this.rankingKind === "total" ? (this.totalRanks.get(u) ?? null) : u.rank;
+  }
+
+  /** 画面に出す点数 */
+  displayScore(u: User): number {
+    return this.rankingKind === "total" ? u.totalScore : u.score;
+  }
+
+  /**
+   * 通しのランキング（Web 版で追加）。何曲か続けたときの合計点数の順に、曲のランキングと同じように 1 人ずつ出す。
+   * 曲を流していないときだけ。
+   */
+  showTotalRanking(): void {
+    if (this.playing) return;
+    const ordered = [...this.members.values()]
+      .filter((m) => m.totalScore > 0 && !(this.isExampleMode && m.premium === ChatSource.Broadcaster))
+      .sort((a, b) => b.totalScore - a.totalScore);
+    this.totalRanks.clear();
+    ordered.forEach((m, i) => {
+      const prev = ordered[i - 1];
+      this.totalRanks.set(m, prev && prev.totalScore === m.totalScore ? this.totalRanks.get(prev)! : i + 1);
+    });
+    this.rankingKind = "total";
+    this.rankedUsers.length = 0;
+    this.rankingQueue = this.reverseRank ? [...ordered].reverse() : [...ordered];
+    const spanSeconds = Math.min(1, LIMITS.durationSecondsLimitDisplayingRanking / Math.max(1, ordered.length));
+    this.rankingSpanMs = spanSeconds * 1000;
+    this.nextRankingAt = this.now() + this.rankingSpanMs;
+    this.emit("ranking");
+    this.emit("rankingStart");
+  }
+
+  /** 前回順位と通しの合計点数を消す（Web 版で追加）。今の曲の採点結果は残す */
+  clearRecords(): void {
+    for (const m of this.members.values()) m.clearRecords();
+    this.songsInTotal = 0;
+    if (this.rankingKind === "total") {
+      this.rankedUsers.length = 0;
+      this.rankingQueue = [];
+      this.nextRankingAt = null;
+      this.rankingKind = "song";
+    }
+    this.emit("ranking");
+  }
+
+  /** 曲の記録（キーと最高点）を知らせる（Web 版で追加） */
+  setSongRecord(key: string | null, best: { name: string; score: number; plays: number } | null): void {
+    this.songKey = key;
+    this.songBest = best;
+    this.emit("lyrics");
+  }
+
+  /** 記録と比べた結果を付ける（Web 版で追加）。ランキングに印を出す */
+  setRecordOutcomes(outcomes: Map<string, PlayOutcome>): void {
+    for (const u of this.songResults) u.record = outcomes.get(u.id) ?? null;
+    this.emit("ranking");
+  }
+
+  /** 消せる記録（前回順位か合計点数）があるか */
+  get hasRecords(): boolean {
+    return this.songsInTotal > 0 || [...this.members.values()].some((m) => m.previousRank !== null);
+  }
+
+  /** これから出す人の数 */
+  get rankingQueueLength(): number {
+    return this.rankingQueue.length;
   }
 
   /** ランキングを 1 人ずつ出している最中か */
@@ -549,10 +709,13 @@ export class Game {
       if (next) {
         this.rankedUsers.unshift(next);
         this.nextRankingAt += this.rankingSpanMs;
+        this.lastRevealed = next;
         this.emit("ranking");
+        this.emit("reveal");
       } else {
         this.nextRankingAt = null;
         this.showVersionInformation();
+        this.emit("rankingEnd");
       }
     }
   }

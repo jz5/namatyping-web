@@ -65,6 +65,26 @@ describe("採点結果のページ", () => {
     expect(document.getElementById("detail-summary")!.textContent).toContain("Great 1・Good 0・飛ばした語 2・外れ 1");
   });
 
+  it("X にポストする文には、順位と点数を入れ、打った言葉は入れない", () => {
+    const href = document.querySelector<HTMLAnchorElement>("#share-x")!.href;
+    const text = new URL(href).searchParams.get("text")!;
+    expect(href).toMatch(/^https:\/\/x\.com\/intent\/post\?/);
+    expect(text).toContain("「テスト曲」で 1 位・900 点");
+    expect(new URL(href).searchParams.get("url")).toContain("/play/r/Abcdefghij");
+  });
+
+  it("名前で探せる（ひらがな・カタカナ、全角・半角を区別しない）", () => {
+    const input = document.querySelector<HTMLInputElement>("#name-search")!;
+    input.value = "タロウ";
+    input.dispatchEvent(new Event("input"));
+    expect(document.querySelector<HTMLTableRowElement>("#ranking tr")!.hidden).toBe(false);
+    expect(document.getElementById("search-count")!.textContent).toBe("1 人");
+    input.value = "はなこ";
+    input.dispatchEvent(new Event("input"));
+    expect(document.querySelector<HTMLTableRowElement>("#ranking tr")!.hidden).toBe(true);
+    expect(document.getElementById("search-count")!.textContent).toBe("見つかりません");
+  });
+
   it("打った言葉の欄はない（歌詞を載せないため）", () => {
     const headers = [...document.querySelectorAll("#detail-section th")].map((th) => th.textContent);
     expect(headers).not.toContain("打った言葉");

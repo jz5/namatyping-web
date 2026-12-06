@@ -46,6 +46,7 @@ export class ControlPanel {
       this.section("歌詞", this.fontRow("lyricFontSize", "歌詞"), this.lineRow()),
       this.section("ランキング", this.fontRow("rankingFontSize", "ランキング")),
       this.section("表示", this.sizeRow(), this.stretchRow()),
+      note("操作パネルをこの画面に表示しているあいだは、配信用の画面に操作用のボタンを表示しません（ボタンが配信に映りません）"),
     );
     game.on("settings", () => this.render());
     this.render();
@@ -79,7 +80,7 @@ export class ControlPanel {
 
   private sizeRow(): HTMLElement {
     const sel = this.size;
-    sel.title = "画面の大きさ（幅×高さ）。ほかの大きさは設定で入れられます";
+    sel.title = "画面の大きさ（幅×高さ）。ほかの大きさは、設定の「画面」で数字で指定できます";
     sel.addEventListener("change", () => {
       const [width, height] = sel.value.split("x").map(Number);
       this.game.updateSettings({ windowWidth: width, windowHeight: height });
@@ -140,6 +141,13 @@ function labeled(text: string, control: HTMLElement): HTMLElement {
   span.textContent = text;
   label.append(span, control);
   return label;
+}
+
+function note(text: string): HTMLElement {
+  const p = document.createElement("p");
+  p.className = "cp-note";
+  p.textContent = text;
+  return p;
 }
 
 function heading(title: string): HTMLElement {

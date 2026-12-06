@@ -62,3 +62,85 @@ td:first-child {
 li {
   margin: 4px 0;
 }
+
+h3 {
+  font-size: 1.05rem;
+  margin: 28px 0 8px;
+}
+
+/* ---- タブ（src/help.ts） ---- */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+  position: sticky;
+  top: 0;
+  background: Canvas;
+  z-index: 1;
+}
+.tabs a {
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  color: var(--muted);
+  text-decoration: none;
+  margin-bottom: -1px;
+}
+.tabs a:hover {
+  color: inherit;
+  background: var(--head);
+}
+.tabs a[aria-selected="true"] {
+  color: inherit;
+  font-weight: 600;
+  background: Canvas;
+  border-color: var(--line);
+}
+/* スクリプトが動かないときは全部を続けて出すので、タブの見出しを残す。タブで切り替えるときは隠す */
+body.tabbed [role="tabpanel"] > h2:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+body.tabbed [role="tabpanel"] > h2:first-child + * {
+  margin-top: 16px;
+}
+[role="tabpanel"][hidden] {
+  display: none;
+}
+/* 見出しへ飛んだとき、上に貼り付いたタブで隠れないように */
+[id] {
+  scroll-margin-top: 56px;
+}
+
+.external {
+  margin: 16px 0;
+  padding: 4px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--head);
+}
+.external ul {
+  margin: 4px 0;
+}
+.note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  max-height: 24em;
+  overflow: auto;
+}

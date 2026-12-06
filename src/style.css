@@ -84,19 +84,9 @@ body.dragging::after {
   /* キーボードの絵は下寄りに描いてあるので、少し上げて見た目の中心を文字にそろえる */
   translate: 0 -1px;
 }
-.account {
+/* 右端に寄せるまとまり（ツール・設定・ヘルプ） */
+.group.end {
   margin-left: auto;
-}
-.help-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--accent-text);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.help-link:hover {
-  text-decoration: underline;
 }
 .icon {
   width: 17px;
@@ -212,14 +202,6 @@ main#stage {
   display: flex;
   flex: none;
 }
-#stage-note {
-  /* 幅は画面に合わせる（説明の長さで列を広げない） */
-  width: 0;
-  min-width: 100%;
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
 #popped {
   display: none;
   width: 560px;
@@ -238,7 +220,8 @@ main#stage {
   display: block;
 }
 
-/* ---- 操作パネル ---- */
+/* ---- 操作パネル・セットリスト ---- */
+#setlist-panel,
 #control-panel {
   flex: none;
   width: 230px;
@@ -251,9 +234,14 @@ main#stage {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+#setlist-panel[hidden],
 #control-panel[hidden] {
   display: none;
 }
+#setlist-panel {
+  gap: 8px;
+}
+#setlist-panel h2,
 #control-panel h2 {
   font-size: 1rem;
   margin: 0;
@@ -265,9 +253,16 @@ main#stage {
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
+#setlist-panel h3,
 #control-panel h3 {
   font-size: 0.85rem;
   margin: 0;
+  color: var(--muted);
+}
+.cp-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
   color: var(--muted);
 }
 .cp-row {
@@ -287,6 +282,26 @@ main#stage {
 }
 
 #controls {
+  background: var(--bar);
+  border-top: 1px solid var(--line);
+}
+#controls > .bar {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+/* 下の端の 1 行：お知らせ */
+#status {
+  margin: 0;
+  padding: 0 14px 6px;
+  min-height: 1.5em;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#effects-bar {
   border-top: 1px solid var(--line);
   border-bottom: 0;
 }
@@ -310,13 +325,77 @@ main#stage {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-#status {
-  flex: 1;
-  min-width: 10em;
+
+/* 幅が狭いときは、ヘッダーと下のバーを 1 段に収めるため、説明のあるボタンの文字を省く（アイコンと吹き出しで示す） */
+@media (max-width: 1279px) {
+  .brand-text,
+  .lbl {
+    display: none;
+  }
+}
+
+/* 消す操作（確かめてから消すもの）。目立たせすぎない */
+button.danger-text {
+  color: light-dark(#b91c1c, #f87171);
+}
+
+/* ---- メニュー（ツール） ---- */
+.menu {
+  inset: auto;
+  margin: 0;
+  min-width: 200px;
+  padding: 4px;
+  color: var(--text);
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+.menu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.menu button {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.menu button:hover:not(:disabled),
+.menu button:focus-visible {
+  background: var(--hover);
+}
+.menu hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.menu-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.35;
+}
+.menu-text small {
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 11px;
+}
+.menu .menu-check {
+  margin-left: auto;
+  visibility: hidden;
+  color: var(--accent-text);
+}
+.menu [aria-checked="true"] .menu-check {
+  visibility: visible;
+}
+#tools .icon:last-child {
+  width: 14px;
+  height: 14px;
+  margin-left: -2px;
 }
 
 /* ---- ダイアログ ---- */
@@ -330,6 +409,24 @@ dialog {
 }
 dialog.wide {
   max-width: min(900px, 96vw);
+}
+/* 採点結果は配信に映すので、行を選んだり公開したりしても大きさを変えない */
+#results-dialog {
+  width: min(900px, 96vw);
+  box-sizing: border-box;
+}
+.dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.dialog-head h2 {
+  margin: 0;
+  flex: 1;
+}
+dialog .buttons .start {
+  margin-right: auto;
 }
 dialog h2 {
   font-size: 1.1rem;
@@ -570,6 +667,9 @@ dialog .buttons {
 .publish small {
   flex-basis: 100%;
   color: var(--muted);
+  /* 知らせの長さで高さが変わらないように、2 行ぶん取っておく */
+  min-height: 3em;
+  line-height: 1.5;
 }
 .publish small.error {
   color: light-dark(#b91c1c, #f87171);
@@ -585,13 +685,69 @@ dialog .buttons {
 }
 .results {
   display: grid;
-  grid-template-columns: 3fr 2fr;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 12px;
 }
 .table-wrap {
   max-height: 60vh;
   overflow: auto;
   border: 1px solid var(--line);
+}
+#results-content .table-wrap {
+  height: min(50vh, 420px);
+  max-height: none;
+}
+.results-caption {
+  margin: 0 0 6px;
+  height: 20px;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.results-away {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  /* 表があったときと同じ高さにして、ダイアログの大きさを変えない */
+  height: calc(min(50vh, 420px) + 2px + 26px);
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+}
+.results-away[hidden] {
+  display: none;
+}
+/* 別ウィンドウ（src/resultsWindow.ts）。ウィンドウいっぱいに表を出す */
+body.results-window {
+  height: 100vh;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--bar);
+}
+body.results-window .results-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+body.results-window .results {
+  flex: 1;
+  min-height: 0;
+}
+body.results-window #results-content .table-wrap {
+  height: auto;
+  max-height: none;
+}
+body.results-window .results-caption {
+  height: auto;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--text);
 }
 table {
   border-collapse: collapse;
@@ -604,10 +760,87 @@ td {
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
+/* 列の幅を決めておき、長い名前や言葉は「…」で切る（選んだ人によって表の幅が変わらないように） */
+.rank-table,
+.result-table {
+  table-layout: fixed;
+}
+.rank-table td,
+.result-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.c-rank {
+  width: 5.5em;
+}
+.c-score {
+  width: 4.5em;
+}
+.c-prev {
+  width: 6em;
+}
+.c-total {
+  width: 5.5em;
+}
+.c-best {
+  width: 7.5em;
+}
+.rec-badge {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 0.8em;
+  font-weight: 600;
+  color: #000;
+}
+.rec-self {
+  background: #7fd3ff;
+}
+.rec-song {
+  background: #ffc83d;
+}
+.c-no {
+  width: 4.5em;
+}
+.c-rating {
+  width: 5em;
+}
 thead th {
   position: sticky;
   top: 0;
   background: var(--bar);
+}
+/* 1〜3 位のカップと、順位の上がり下がり（src/rankBadge.ts） */
+#rank-body .cup {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  margin-right: 4px;
+}
+.rank-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12em;
+  line-height: 1;
+  vertical-align: middle;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.rank-change svg {
+  width: 0.9em;
+  height: 0.9em;
+  flex: none;
+}
+.rank-up {
+  color: #15803d;
+}
+.rank-down {
+  color: #c62828;
+}
+.rank-same {
+  color: var(--muted);
+}
+#rank-body tr.selected .rank-change {
+  color: inherit;
 }
 #rank-body tr {
   cursor: pointer;
@@ -633,10 +866,16 @@ tr.rating-skip td:nth-child(2) {
   border: 1px solid var(--line);
   min-width: 20em;
 }
-.field.row > #size {
-  display: inline-block;
-  width: 9em;
-  margin-top: 0;
+.size-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.size-custom[hidden] {
+  display: none;
+}
+.size-custom input {
+  width: 5.5em;
 }
 .field.row > label {
   white-space: nowrap;
@@ -677,10 +916,155 @@ tr.rating-skip td:nth-child(2) {
   border-top: 0;
   border-bottom-color: light-dark(#1f2328, #f3f4f6);
 }
+.balloon.beside::before {
+  display: none;
+}
 .balloon.above::before {
   top: auto;
   bottom: -6px;
   border: 6px solid transparent;
   border-bottom: 0;
   border-top-color: light-dark(#1f2328, #f3f4f6);
+}
+
+/* ---- 演出のバーと設定（Web 版で追加） ---- */
+.bar-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+#effects-bar kbd {
+  display: none;
+  margin-left: 4px;
+  padding: 0 4px;
+  font: 11px/16px ui-monospace, monospace;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+}
+#effects-bar.shortcuts kbd {
+  display: inline-block;
+}
+.group-box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px 12px 4px;
+}
+.group-box .field {
+  margin: 6px 0;
+}
+.sound-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 6px 0;
+}
+.sound-row {
+  display: contents;
+}
+.sound-state {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+/* ---- セットリスト（src/setlist.ts） ---- */
+.setlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  counter-reset: song;
+}
+.setlist li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  counter-increment: song;
+  border-radius: 6px;
+}
+.setlist li::before {
+  content: counter(song);
+  width: 1.4em;
+  flex: none;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+.setlist li.current {
+  background: var(--accent-soft);
+}
+.setlist .setlist-title {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.setlist-level {
+  margin-left: auto;
+  padding-left: 6px;
+  flex: none;
+  font-size: 11px;
+  color: light-dark(#a16207, #fcd34d);
+}
+.setlist li.current .setlist-title {
+  font-weight: 600;
+}
+button.icon-only.small {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+}
+button.icon-only.small .icon {
+  width: 14px;
+  height: 14px;
+}
+.setlist-empty,
+.setlist-total {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+#setlist-panel h3 {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+/* 配信用ウィンドウが隠れているときの知らせ */
+.warning {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff4d6;
+  color: #5c4400;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.warning[hidden] {
+  display: none;
+}
+#comment-rate {
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#comment-rate[hidden] {
+  display: none;
 }

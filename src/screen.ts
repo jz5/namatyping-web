@@ -11,8 +11,11 @@ import { ChatSource, type Game, type RecentLyric, type User } from "./core/game"
 import { wipeChars, type WipeChar } from "./core/lyrics";
 import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, normalizeColor } from "./core/settings";
 import { formatTime } from "./core/text";
+import { stars } from "./core/songInfo";
 import { icon, type IconName } from "./icons";
 import { qrSvg } from "./qr";
+import { Confetti } from "./confetti";
+import { cupSvg, rankChangeElement } from "./rankBadge";
 
 const FONT_FAMILY = `"Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif`;
 
@@ -43,11 +46,17 @@ export class Screen {
   private readonly lyricsList: HTMLDivElement;
   private readonly title: HTMLDivElement;
   private readonly titleText: HTMLSpanElement;
+  private readonly songCard: HTMLDivElement;
   private readonly rankingGrid: HTMLDivElement;
   private readonly rankingList: HTMLDivElement;
   private readonly lineCount: HTMLSelectElement;
   private readonly fontButtons: { key: FontKey; d: number; el: HTMLButtonElement }[] = [];
   private readonly toggles: { key: "showNameEntryMessages" | "showPointMessages" | "showFilteredMessages"; el: HTMLButtonElement }[] = [];
+
+  private readonly live: HTMLDivElement;
+  private readonly confetti: Confetti;
+  private readonly countdown: HTMLDivElement;
+  private countdownTimer: number | undefined;
 
   private lyricViews = new Map<number, LyricView>();
   private topRatio = 0.5;
@@ -107,6 +116,9 @@ export class Screen {
     this.title = el("div", "nt-title", this.lyricsGrid);
     el("span", "nt-title-icon nt-shadow", this.title).textContent = "♪";
     this.titleText = el("span", "nt-title-text nt-shadow", this.title);
+    // 曲を流す前の紹介：曲名・難易度・この曲の最高点（Web 版で追加）
+    this.songCard = el("div", "nt-song-card nt-shadow", this.lyricsGrid);
+    this.songCard.hidden = true;
     const lyrBar = el("div", "nt-toolbar", this.lyricsGrid);
     this.lineCount = el("select", "nt-line-count");
     this.lineCount.title = "表示行数";
@@ -122,11 +134,20 @@ export class Screen {
     this.qr = el("div", "nt-qr", view);
     this.qr.hidden = true;
 
+    // プレイ中の参加人数と上位 3 人（Web 版で追加）。ログの右上に出す
+    this.live = el("div", "nt-live", this.messagesArea);
+    this.live.hidden = true;
+    // 紙吹雪とカウントダウン（Web 版で追加）。画面全体に重ねる
+    this.confetti = new Confetti(el("canvas", "nt-confetti", view));
+    this.countdown = el("div", "nt-countdown", view);
+    this.countdown.hidden = true;
+
     game.on("messages", () => this.renderMessages());
     game.on("lyrics", () => this.renderLyrics());
     game.on("ranking", () => this.renderRanking());
     game.on("state", () => this.renderState());
     game.on("settings", () => this.renderSettings());
+    game.on("live", () => this.renderLive());
     this.renderSettings();
     this.renderState();
     this.renderMessages();
@@ -191,14 +212,100 @@ export class Screen {
 
   // ---- 描画 ----
 
-  private loop = () => {
+  private loop = (now: number) => {
     this.frame = this.hostWindow.requestAnimationFrame(this.loop);
     this.game.tick();
     this.renderTime();
     this.renderWipe();
+    this.confetti.step(now);
   };
 
+  // ---- 演出（Web 版で追加） ----
+
+  /** 紙吹雪を降らせる */
+  celebrate(): void {
+    const s = this.game.settings;
+    this.confetti.burst(s.windowWidth, s.windowHeight, s.confettiAmount, this.hostWindow.performance.now());
+  }
+
+  get confettiActive(): boolean {
+    return this.confetti.active;
+  }
+
+  /**
+   * 開始前のカウントダウン。seconds 秒数えてから done を呼ぶ。
+   * 途中でやめるときは cancelCountdown。
+   */
+  startCountdown(seconds: number, done: () => void): void {
+    this.cancelCountdown();
+    let left = seconds;
+    const show = () => {
+      if (left <= 0) {
+        this.cancelCountdown();
+        done();
+        return;
+      }
+      this.countdown.hidden = false;
+      // 数字を入れ替えるたびに、出てくる動きをやり直す
+      const n = this.root.ownerDocument.createElement("span");
+      n.className = "nt-countdown-number nt-shadow";
+      n.textContent = String(left);
+      this.countdown.replaceChildren(n);
+      left--;
+      // 表示しているウィンドウのタイマーを使う（このページが隠れていても、間引かれにくい）
+      this.countdownTimer = this.hostWindow.setTimeout(show, 1000);
+    };
+    show();
+  }
+
+  cancelCountdown(): void {
+    this.hostWindow.clearTimeout(this.countdownTimer);
+    this.countdownTimer = undefined;
+    this.countdown.hidden = true;
+    this.countdown.replaceChildren();
+  }
+
+  get countingDown(): boolean {
+    return this.countdownTimer !== undefined;
+  }
+
+  private renderLive(): void {
+    const g = this.game;
+    const s = g.settings;
+    const show = g.playing && (s.showLiveTop || s.showParticipantCount);
+    this.live.hidden = !show;
+    if (!show) return;
+    const doc = this.root.ownerDocument;
+    const rows: HTMLElement[] = [];
+    if (s.showParticipantCount) {
+      const c = doc.createElement("div");
+      c.className = "nt-live-count nt-shadow";
+      c.textContent = `参加 ${g.participantCount} 人`;
+      rows.push(c);
+    }
+    if (s.showLiveTop) {
+      for (const e of g.liveTop(3)) {
+        const r = doc.createElement("div");
+        r.className = "nt-live-row nt-shadow";
+        const cup = doc.createElement("span");
+        cup.className = "nt-cup";
+        const svg = cupSvg(e.rank, doc);
+        if (svg) cup.append(svg);
+        const name = doc.createElement("span");
+        name.className = "nt-live-name";
+        name.textContent = e.user.name;
+        const score = doc.createElement("span");
+        score.className = "nt-live-score";
+        score.textContent = `${e.score}点`;
+        r.append(cup, name, score);
+        rows.push(r);
+      }
+    }
+    this.live.replaceChildren(...rows);
+  }
+
   private renderSettings(): void {
+    this.renderSongCard();
     const s = this.game.settings;
     const w = s.windowWidth;
     const h = s.windowHeight;
@@ -241,14 +348,17 @@ export class Screen {
     for (const b of this.fontButtons) b.el.disabled = !this.game.canChangeFontSize(b.key, b.d);
     // 文字の大きさが変わるとワイプの割り振り（文字幅の比）も変わるので作り直す
     for (const v of this.lyricViews.values()) v.rebuild();
+    this.renderLive();
   }
 
   private renderState(): void {
     const g = this.game;
     this.disconnected.hidden = g.connected;
+    this.root.classList.toggle("nt-offline", !g.connected);
+    this.renderLive();
     if (g.playing) this.everPlayed = true;
     this.root.classList.toggle("nt-playing", g.playing);
-    this.root.classList.toggle("nt-ranking-mode", this.everPlayed && !g.playing);
+    this.renderSongCard();
   }
 
   private renderMessages(): void {
@@ -286,26 +396,88 @@ export class Screen {
     }
     this.titleText.textContent = g.lyricTitle;
     this.title.classList.toggle("nt-shown", g.lastLyricShown);
+    this.renderSongCard();
     this.root.classList.toggle("nt-title-shown", g.lastLyricShown);
   }
 
+  /** 曲を読み込んで、まだ流していないあいだだけ、曲の紹介を出す */
+  private renderSongCard(): void {
+    const g = this.game;
+    const card = this.songCard;
+    const show = g.loaded && !g.playedSinceLoad && !g.playing && g.settings.showSongInfo;
+    card.hidden = !show;
+    // 前の曲のランキングを出していても、次の曲を読み込んだら紹介に切り替える
+    this.root.classList.toggle("nt-ranking-mode", this.everPlayed && !g.playing && !show);
+    this.root.classList.toggle("nt-song-intro", show);
+    if (!show) return;
+    const doc = card.ownerDocument;
+    const line = (cls: string, ...parts: (string | Node)[]) => {
+      const d = doc.createElement("div");
+      d.className = cls;
+      d.append(...parts);
+      return d;
+    };
+    const rows: HTMLElement[] = [line("nt-song-title", `♪ ${g.lyricTitle || "（曲名なし）"}`)];
+    const d = g.difficulty;
+    if (d) {
+      const st = doc.createElement("span");
+      st.className = `nt-stars nt-level-${d.level}`;
+      st.textContent = stars(d.level);
+      rows.push(line("nt-song-row", "難易度 ", st, ` ${d.label}`));
+    }
+    if (g.songBest) {
+      rows.push(line("nt-song-row", `この曲の最高点 ${g.songBest.score}点 ${g.songBest.name}`));
+    } else if (g.songKey && g.settings.recordScores) {
+      rows.push(line("nt-song-row nt-song-new", "この曲ははじめて"));
+    }
+    card.replaceChildren(...rows);
+  }
+
   private renderRanking(): void {
-    const items = this.game.rankedUsers.map((u) => this.rankingItem(u));
+    const g = this.game;
+    const items: HTMLElement[] = g.rankedUsers.map((u) => this.rankingItem(u));
+    // 通しのランキングは、見出しを付けて曲のランキングと見分ける（Web 版で追加）
+    if (g.rankingKind === "total" && (items.length > 0 || g.rankingInProgress)) {
+      const head = document.createElement("div");
+      head.className = "nt-rank-head nt-shadow";
+      head.textContent = `通しのランキング（${g.songsInTotal} 曲）`;
+      items.unshift(head);
+    }
     this.rankingList.replaceChildren(...items);
     this.rankingList.scrollTop = 0;
   }
 
   private rankingItem(u: User): HTMLElement {
+    const g = this.game;
+    const rankNo = g.displayRank(u);
     const div = document.createElement("div");
     div.className = "nt-rank nt-shadow";
+    // 1〜3 位はカップ（Web 版で追加）。ほかの順位も幅をそろえる
+    const cup = document.createElement("span");
+    cup.className = "nt-cup";
+    const svg = cupSvg(rankNo);
+    if (svg) cup.append(svg);
     const rank = document.createElement("span");
-    rank.textContent = `${u.rank ?? ""}位`;
+    rank.textContent = `${rankNo ?? ""}位`;
     const score = document.createElement("span");
-    score.textContent = `${u.score}点`;
+    score.textContent = `${g.displayScore(u)}点`;
     const name = document.createElement("span");
+    name.className = "nt-rank-name";
     name.textContent = u.name;
-    if (u.premium === ChatSource.Broadcaster || u.highlighted) name.className = "nt-red";
-    div.append(rank, score, name);
+    if (u.premium === ChatSource.Broadcaster || u.highlighted) name.classList.add("nt-red");
+    div.append(cup, rank, score, name);
+    // 前回順位と比べた上がり下がり（曲のランキングだけ）
+    const change = g.rankingKind === "song" ? rankChangeElement(u.rank, u.previousRank) : null;
+    if (change) div.append(change);
+    // 記録の更新（Web 版で追加）。この曲の最高点を優先して 1 つだけ出す
+    const r = g.rankingKind === "song" && g.settings.showRecordBadges ? u.record : null;
+    if (r && (r.newSongBest || r.newBest)) {
+      const badge = document.createElement("span");
+      badge.className = `nt-badge ${r.newSongBest ? "nt-badge-song" : "nt-badge-self"}`;
+      badge.textContent = r.newSongBest ? "最高点" : "自己ベスト";
+      badge.title = r.newSongBest ? "この曲の最高点を更新" : `自己ベストを更新（前は ${r.bestBefore}点）`;
+      div.append(badge);
+    }
     return div;
   }
 

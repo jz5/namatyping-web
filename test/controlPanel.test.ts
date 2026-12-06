@@ -79,7 +79,7 @@ describe("操作パネル", () => {
   });
 
   it("画面の大きさを候補から選べ、候補にない大きさも選んだ状態で出す", () => {
-    const sel = byTitle<HTMLSelectElement>("画面の大きさ（幅×高さ）。ほかの大きさは設定で入れられます");
+    const sel = byTitle<HTMLSelectElement>("画面の大きさ（幅×高さ）。ほかの大きさは、設定の「画面」で数字で指定できます");
     expect(sel.options.length).toBe(SIZE_PRESETS.length);
     change(sel, "1280x720");
     expect([game.settings.windowWidth, game.settings.windowHeight]).toEqual([1280, 720]);

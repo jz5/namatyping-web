@@ -170,3 +170,129 @@ describe("採点とランキング", () => {
     ]);
   });
 });
+
+describe("ランキングの演出と通しのランキング（Web 版で追加）", () => {
+  function setup() {
+    const table = parseReplacementWords(REPL);
+    const parsed = parseLrc(LRC, table)!;
+    const lyrics = { title: "t", offset: 0, speed: 1, wipeEnabled: true, lines: parsed.lines, replacementWords: table } as Lyrics;
+    let t = 0;
+    const player: Player & { position: number } = { hasAudio: true, position: 0, duration: 100, play() {}, pause() {}, seek() {} };
+    const game = new Game(undefined, () => t);
+    game.player = player;
+    game.load(lyrics);
+    const events: string[] = [];
+    for (const e of ["rankingStart", "reveal", "rankingEnd"] as const) game.on(e, () => events.push(e === "reveal" ? `reveal:${game.lastRevealed!.id}` : e));
+    /** 1 曲遊ぶ。comments は [ユーザー ID, コメント] */
+    const playSong = (comments: [string, string][]) => {
+      game.play();
+      t += 10000;
+      player.position = 10;
+      game.tick();
+      comments.forEach(([id, content], i) => game.receiveComment({ no: i + 1, userId: id, content, source: ChatSource.General }));
+      game.stop();
+      for (let i = 0; i < 20; i++) {
+        t += 1000;
+        game.tick();
+      }
+    };
+    return { game, events, playSong, setTime: (v: number) => (t = v), time: () => t };
+  }
+
+  it("ランキングの出し始め・1 人ずつ・出し終わりを知らせる（1 位は最後）", () => {
+    const { game, events, playSong } = setup();
+    playSong([
+      ["a", "hello"],
+      ["b", "hello worlds"],
+    ]);
+    expect(events).toEqual(["rankingStart", "reveal:a", "reveal:b", "rankingEnd"]);
+    expect(game.displayRank(game.members.get("b")!)).toBe(1);
+  });
+
+  it("プレイ中の参加人数と上位（同じ点数は同じ順位）", () => {
+    const { game, setTime, time } = setup();
+    game.play();
+    setTime(time() + 10000);
+    game.player = { ...game.player!, position: 10 } as Player;
+    game.tick();
+    game.receiveComment({ no: 1, userId: "a", content: "hello", source: ChatSource.General });
+    game.receiveComment({ no: 2, userId: "b", content: "hello", source: ChatSource.General });
+    game.receiveComment({ no: 3, userId: "c", content: "ずれ", source: ChatSource.General });
+    expect(game.participantCount).toBe(3);
+    const top = game.liveTop(3);
+    expect(top.map((e) => [e.user.id, e.rank])).toEqual([
+      ["a", 1],
+      ["b", 1],
+    ]);
+    expect(top[0].score).toBeGreaterThan(0);
+  });
+
+  it("通しのランキングは合計点数の順。曲の採点結果（songResults）は変わらない", () => {
+    const { game, playSong } = setup();
+    playSong([
+      ["a", "hello worlds"],
+      ["b", "hello"],
+    ]);
+    playSong([
+      ["a", "hello"],
+      ["b", "hello worlds"],
+      ["c", "hello worlds"],
+    ]);
+    const song = game.songResults.map((u) => u.id);
+    expect(game.songsInTotal).toBe(2);
+    game.showTotalRanking();
+    expect(game.rankingKind).toBe("total");
+    for (let i = 0; i < 10; i++) game.tick();
+    // a と b は 2 曲の合計が同じ。c は 1 曲だけ
+    const a = game.members.get("a")!;
+    const b = game.members.get("b")!;
+    expect(a.totalScore).toBe(b.totalScore);
+    expect(game.displayRank(a)).toBe(1);
+    expect(game.displayRank(b)).toBe(1);
+    expect(game.displayScore(a)).toBe(a.totalScore);
+    expect(game.songResults.map((u) => u.id)).toEqual(song);
+  });
+
+  it("記録をクリアすると前回順位と合計点数が消え、今の曲の点数と順位は残る", () => {
+    const { game, playSong } = setup();
+    playSong([
+      ["a", "hello"],
+      ["b", "hello worlds"],
+    ]);
+    playSong([
+      ["a", "hello worlds"],
+      ["b", "hello"],
+    ]);
+    const a = game.members.get("a")!;
+    expect(a.previousRank).toBe(2);
+    const score = a.score;
+    game.clearRecords();
+    expect(a.previousRank).toBeNull();
+    expect(a.totalScore).toBe(0);
+    expect(a.score).toBe(score);
+    expect(a.rank).toBe(1);
+    expect(game.songsInTotal).toBe(0);
+    // 次の曲では、クリアする前の順位を前回順位にしない。合計はその曲から数え直す
+    playSong([
+      ["a", "hello"],
+      ["b", "hello worlds"],
+    ]);
+    expect(a.previousRank).toBeNull();
+    expect(a.totalScore).toBe(a.score);
+    expect(game.songsInTotal).toBe(1);
+    // その次の曲からは、また前回順位が付く
+    playSong([["a", "hello"]]);
+    expect(a.previousRank).toBe(2);
+  });
+
+  it("この 1 分間のコメント数", () => {
+    const { game, setTime } = setup();
+    setTime(0);
+    game.receiveComment({ no: 1, userId: "a", content: "x", source: ChatSource.General });
+    setTime(30000);
+    game.receiveComment({ no: 2, userId: "a", content: "x", source: ChatSource.General });
+    expect(game.commentsPerMinute).toBe(2);
+    setTime(70000);
+    expect(game.commentsPerMinute).toBe(1);
+  });
+});

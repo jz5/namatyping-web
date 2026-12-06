@@ -6,138 +6,713 @@
     <link rel="icon" href="/play/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/play/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/play/apple-touch-icon.png" />
-    <title>Windows 版との違い - ニコ生タイピング Web 版</title>
+    <title>ヘルプ - ニコ生タイピング Web 版</title>
     <link rel="stylesheet" href="../src/help.css" />
+    <script type="module" src="../src/help.ts"></script>
   </head>
   <body>
     <main>
       <p class="back"><a href="./">← ニコ生タイピング Web 版に戻る</a></p>
-      <h1>Windows 版との違い</h1>
-      <p>
-        ニコ生タイピング Web 版は、<a href="https://github.com/jz5/namatyping">Windows 版</a>をブラウザで動くように移したものです。採点・ランキング・歌詞の読み込みは Windows 版と同じ処理で動きます。ブラウザの制限のため、いくつかの機能は使い方が変わったり、使えなかったりします。
-      </p>
-      <p>動作を確かめているブラウザは、パソコン版の Chrome と Edge です。</p>
+      <h1>ヘルプ</h1>
 
-      <h2 id="unavailable">Web 版でできないこと</h2>
-      <table>
-        <thead>
-          <tr><th>Windows 版の機能</th><th>Web 版では</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>WMV・WMA・MIDI などの再生</td>
-            <td>ブラウザが再生できない形式は使えません。MP4・MP3・M4A などに変換してください。</td>
-          </tr>
-          <tr>
-            <td>置換ファイルを歌詞ファイルと同じフォルダに保存する</td>
-            <td>ダウンロードになります。ダウンロードしたファイルを曲のフォルダに移してください。同じ名前のファイルがあっても「(2)」は付けません（ブラウザが付けることがあります）。</td>
-          </tr>
-          <tr>
-            <td>設定ファイルの保存フォルダを開く</td>
-            <td>設定はブラウザに保存するので、この機能はありません。</td>
-          </tr>
-          <tr>
-            <td>Windows 版の設定・アカウント連携の引き継ぎ</td>
-            <td>引き継げません。Web 版で設定し直し、ニコニコにログインしてください。</td>
-          </tr>
-        </tbody>
-      </table>
+      <nav class="tabs" role="tablist" aria-label="ヘルプの項目">
+        <a role="tab" href="#usage" id="tab-usage" aria-controls="usage">使い方</a>
+        <a role="tab" href="#differences" id="tab-differences" aria-controls="differences">Windows 版との違い</a>
+        <a role="tab" href="#history" id="tab-history" aria-controls="history">バージョン履歴</a>
+        <a role="tab" href="#license" id="tab-license" aria-controls="license">ライセンス</a>
+      </nav>
 
-      <h2 id="changed">使い方が変わること</h2>
-      <table>
-        <thead>
-          <tr><th>項目</th><th>Windows 版</th><th>Web 版</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>配信のしかた</td>
-            <td>ニコ生タイピングのウィンドウをキャプチャする</td>
-            <td>「配信用ウィンドウ」を開いて、そのウィンドウをキャプチャする（<a href="#broadcast">下を参照</a>）</td>
-          </tr>
-          <tr>
-            <td>最前面に表示</td>
-            <td>ウィンドウを最前面に表示する</td>
-            <td>「最前面ウィンドウ」に表示する（Chrome・Edge だけ）</td>
-          </tr>
-          <tr>
-            <td>曲の読み込み</td>
-            <td>XML か LRC のファイルを選ぶ</td>
-            <td>曲のフォルダを選ぶ、ファイルをまとめて選ぶ、またはフォルダかファイルを画面にドロップする</td>
-          </tr>
-          <tr>
-            <td>アカウント連携</td>
-            <td>ブラウザで表示した認可コードを貼り付ける</td>
-            <td>「ニコニコにログイン」でログインする</td>
-          </tr>
-          <tr>
-            <td>番組の指定</td>
-            <td>番組 ID（lv…）</td>
-            <td>番組 ID（lv…）、チャンネル（ch…）、コミュニティ（co…）、番組の URL</td>
-          </tr>
-          <tr>
-            <td>置換ファイルの生成</td>
-            <td>NMeCab（辞書は NAIST-jdic）で読みを付ける</td>
-            <td>kuromoji.js（辞書は IPADIC）で読みを付ける。辞書が違うので、付く読みが少し違うことがあります</td>
-          </tr>
-          <tr>
-            <td>置換後歌詞表示の「再読み込み」</td>
-            <td>ファイルを読み直す</td>
-            <td>Chrome・Edge では Windows 版と同じです。ほかのブラウザでは、曲を読み込んだあとにファイルを編集しても読み直せません（曲を読み込み直してください）</td>
-          </tr>
-          <tr>
-            <td>動作確認用のコメントをファイルから入力する</td>
-            <td>実行ファイルと同じフォルダの NamaTyping_TestComments.txt を読む</td>
-            <td>「ファイルから入力」でファイルを選ぶ</td>
-          </tr>
-          <tr>
-            <td>画面の大きさ・画像と動画の表示方法</td>
-            <td>ツールバー</td>
-            <td>設定、または操作パネル</td>
-          </tr>
-          <tr>
-            <td>歌詞の行数を変える</td>
-            <td>次の行が出たときに反映する</td>
-            <td>すぐに反映する</td>
-          </tr>
-          <tr>
-            <td>ログのお知らせ（アプリ名とバージョンなど）</td>
-            <td>「0: 」を付けて表示する</td>
-            <td>番号を付けずに表示する</td>
-          </tr>
-          <tr>
-            <td>設定の保存先</td>
-            <td>Windows のユーザーごとの設定ファイル</td>
-            <td>ブラウザ。ブラウザやプロファイルを変えると、設定は引き継がれません</td>
-          </tr>
-        </tbody>
-      </table>
+      <!-- ================= 使い方 ================= -->
+      <section id="usage" role="tabpanel" aria-labelledby="tab-usage">
+        <h2>使い方</h2>
+        <p>
+          ニコ生タイピングは、ニコニコ生放送の視聴者が、流れてくる歌詞をコメントで打ち込み、速さと正確さを競うタイピングゲームです。Web 版は、<a href="https://github.com/jz5/namatyping">Windows 版</a>をブラウザで動くように移したもので、インストールせずに使えます。
+        </p>
 
-      <h2 id="added">Web 版で増えた機能</h2>
-      <ul>
-        <li>配信用ウィンドウ：配信に映す画面（ログ・歌詞・ランキング）だけを別のウィンドウに表示します</li>
-        <li>操作パネル：配信用の画面にマウスを乗せると出る操作用のボタン（ログ・歌詞・ランキングの文字の大きさなど）を、操作するページの画面の横に表示します。画面の大きさと背景の表示方法も変えられます。操作パネルを表示しているあいだは、配信用の画面に操作用のボタンを表示しないので、ボタンが配信に映りません</li>
-        <li>採点結果の公開：曲の終了後、「採点結果」の「参加者に公開」で採点結果のページを作れます。参加者はその URL で、ランキングと判定の履歴（Great・Good・飛ばした語・外れが、歌詞の何行目・何語目か、その行が流れた時間）を見られます。公開するのは名前（参加者がコメントで付けたもの）・得点・判定だけで、ユーザー ID は公開しません。打った言葉も公開しません（並べると歌詞になるため）。打った言葉は、配信者の画面の「採点結果」で見られます。ページは 30 日で消えます。公開にはニコニコへのログインが必要です。「配信画面に QR コード」で、配信用の画面の右下に結果のページの QR コードを表示でき、参加者がスマホで読み取れます。</li>
-        <li>文字のフォントと色：ログ・歌詞・ランキング・再生時間・曲名のフォントと色を、設定の「文字」で選べます（歌詞は、歌った部分の色も選べます）。一覧には、フォントの名前とお手本の文字をそのフォントで表示します。Chrome・Edge では「パソコンのフォントをすべて表示」で、パソコンに入っているフォントを日本語の名前で選べます（初回はブラウザが許可を求めます）</li>
-        <li>デモ：ヘッダーの「デモ」ボタンで、デモ用の曲と自動で打つダミーの参加者を使い、歌詞の表示・採点・ランキング・採点結果までを試せます。ニコニコには接続しません。デモの採点結果は公開できませんが、参加者が見るページの見本を開けます</li>
-        <li>フォルダやファイルを画面にドロップして曲を読み込めます</li>
-        <li>番組をチャンネル・コミュニティ・URL でも指定できます</li>
-      </ul>
+        <aside class="external">
+          <p><strong>ほかのサイトの説明</strong></p>
+          <ul>
+            <li><a href="https://w.atwiki.jp/yukkurinikonama/pages/135.html" target="_blank" rel="noopener">ニコ生タイピングの解説（アットウィキ）</a></li>
+            <li><a href="https://dic.nicovideo.jp/a/%E3%83%8B%E3%82%B3%E7%94%9F%E3%82%BF%E3%82%A4%E3%83%94%E3%83%B3%E3%82%B0" target="_blank" rel="noopener">ニコ生タイピングとは（ニコニコ大百科）</a></li>
+          </ul>
+          <p class="note">どちらも外部のサイトで、Windows 版についての説明です。曲のデータの作り方や、参加者の遊び方は Web 版でも同じですが、ボタンの名前や場所、できることが違うところがあります（<a href="#differences">Windows 版との違い</a>）。</p>
+        </aside>
 
-      <h2 id="broadcast">配信のしかた</h2>
-      <ol>
-        <li>番組に接続し、曲を読み込みます</li>
-        <li>「配信用ウィンドウ」を押します。配信用の画面が別のウィンドウに表示されます</li>
-        <li>配信ソフト（OBS など）の「ウィンドウキャプチャ」で、配信用ウィンドウを選びます</li>
-        <li>曲の開始・終了などの操作は、元のページで行います</li>
-        <li>このページに戻すときは、もう一度「配信用ウィンドウ」（または「最前面」）を押すか、配信用ウィンドウを閉じます</li>
-      </ol>
-      <p>注意：</p>
-      <ul>
-        <li>配信用ウィンドウが他のウィンドウに完全に隠れたり最小化されたりすると、ブラウザが描画を止めることがあります。配信中は、配信用ウィンドウを隠さないでください</li>
-        <li>OBS で Chrome のウィンドウが黒く映るときは、OBS のキャプチャ方式を変えるか、Chrome のハードウェア アクセラレーションをオフにしてみてください</li>
-        <li>配信用ウィンドウの上のアドレス欄は、ブラウザの決まりで消せません。映したくないときは、配信ソフトのクロップ（切り取り）で隠してください</li>
-        <li>「最前面ウィンドウ」は Chrome・Edge のピクチャー イン ピクチャーを使います。配信ソフトで映るかどうかは、配信の前に確かめてください。今後のブラウザの変更で、画面キャプチャに映らなくなるおそれがあります。配信には「配信用ウィンドウ」をおすすめします</li>
-      </ul>
+        <h3 id="layout">画面のつくり</h3>
+        <ul>
+          <li>上のバー：配信の準備に使うもの。番組への接続（接続の状態とコメントの数もここ）、配信用ウィンドウ・最前面・操作パネル。右端に、たまに使うものをまとめた「ツール」（一人プレイ・テスト・デモ・置換ファイル生成）、設定、ヘルプ、ログイン</li>
+          <li>下のバー：曲ごとの操作を、左から作業の順に並べています。曲の読み込みとセットリスト → 開始・終了 → 採点結果と演出。いちばん下の行に、お知らせを出します</li>
+        </ul>
+
+        <h3 id="requirements">用意するもの</h3>
+        <ul>
+          <li>パソコン版の Chrome か Edge（動作を確かめているブラウザです）</li>
+          <li>曲のデータ：歌詞ファイル（XML か LRC）・置換ファイル（.repl.txt）・音声か動画のファイル。背景の画像は、なくてもかまいません。形式は Windows 版と同じです。ブラウザが再生できない形式（WMV・WMA など）は、MP4・MP3 などに変換してください</li>
+          <li>配信ソフト（OBS など）。配信しないで一人で遊ぶときは要りません</li>
+        </ul>
+        <p>置換ファイルがない曲は、画面の上の「ツール」→「置換ファイル生成」で、LRC の歌詞から作れます（読みは自動で付けるので、確かめて直してください）。</p>
+
+        <h3 id="play">配信で遊ぶ</h3>
+        <ol>
+          <li>「ニコニコにログイン」でログインします。公開の番組なら、ログインしなくても接続できます</li>
+          <li>番組 ID（lv…）か番組の URL を入れて、「接続」を押します。チャンネル（ch…）やコミュニティ（co…）でも指定できます</li>
+          <li>「曲のフォルダを開く」で曲のフォルダを選びます。「ファイルを選択」でファイルをまとめて選ぶか、フォルダやファイルを画面にドロップしてもかまいません</li>
+          <li>「配信用ウィンドウ」で、配信に映す画面を別のウィンドウに出し、配信ソフトで映します（<a href="#broadcast">配信のしかた</a>）</li>
+          <li>「開始」を押すと、3 秒数えてから曲が始まります。参加者は、画面に出る歌詞をコメントで打ちます</li>
+          <li>「終了してランキング」を押すと、配信用の画面にランキングを出します</li>
+          <li>画面の下の「採点結果」で、順位と判定の一覧を見られます（<a href="#results">採点結果</a>）</li>
+        </ol>
+        <p>一人で練習するときは、「ツール」→「一人プレイ」で入力欄を出し、自分で歌詞を打ちます。ニコニコには送りません。</p>
+
+        <h3 id="players">参加者の遊び方</h3>
+        <ul>
+          <li>画面に出た歌詞をコメントで打ちます。歌詞のとおり（漢字やカタカナもそのまま）に打つと「Great」、ひらがなの読みで打つと「Good」になり、Great のほうが点数が高くなります。空白で区切って、何語かまとめて打てます</li>
+          <li>歌詞の先の語を打つと、間の語は飛ばしたことになります</li>
+          <li>「@名前」とコメントすると、ランキングに出る名前を決められます（16 文字まで）。「@名前 [e]」のように [e] を付けると、英語の歌詞を打つときに、合わない語があったところで止め、先の語へ飛ばないようにします</li>
+          <li>配信者が採点結果を公開したら、その URL か、配信の画面の QR コードで、自分の順位と判定を見られます</li>
+        </ul>
+
+        <h3 id="broadcast">配信のしかた</h3>
+        <ol>
+          <li>番組に接続し、曲を読み込みます</li>
+          <li>「配信用ウィンドウ」を押します。配信用の画面が別のウィンドウに表示されます</li>
+          <li>配信ソフト（OBS など）の「ウィンドウキャプチャ」で、配信用ウィンドウを選びます</li>
+          <li>曲の開始・終了などの操作は、元のページで行います</li>
+          <li>このページに戻すときは、もう一度「配信用ウィンドウ」（または「最前面」）を押すか、配信用ウィンドウを閉じます</li>
+        </ol>
+        <p>注意：</p>
+        <ul>
+          <li>配信用ウィンドウが他のウィンドウに完全に隠れたり最小化されたりすると、ブラウザが描画を止めることがあります。配信中は、配信用ウィンドウを隠さないでください（隠れたときは、元のページで知らせます）</li>
+          <li>OBS で Chrome のウィンドウが黒く映るときは、OBS のキャプチャ方式を変えるか、Chrome のハードウェア アクセラレーションをオフにしてみてください</li>
+          <li>配信用ウィンドウの上のアドレス欄は、ブラウザの決まりで消せません。映したくないときは、配信ソフトのクロップ（切り取り）で隠してください</li>
+          <li>「最前面」は Chrome・Edge のピクチャー イン ピクチャーを使います。配信ソフトで映るかどうかは、配信の前に確かめてください。今後のブラウザの変更で、画面キャプチャに映らなくなるおそれがあります。配信には「配信用ウィンドウ」をおすすめします</li>
+          <li>「操作パネル」を出しているあいだは、配信用の画面にマウスを乗せても操作用のボタンを出しません。ボタンが配信に映りません</li>
+        </ul>
+
+        <h3 id="results">採点結果</h3>
+        <ul>
+          <li>画面の下の「採点結果」で、順位・点数・前回順位・合計点数・自己ベストと、選んだ人の判定の一覧を見られます。曲が終わっても自動では開きません</li>
+          <li>「別ウィンドウで表示」で、表を別のウィンドウに出せます。配信ソフトでそのウィンドウを映せます。ダイアログでも別ウィンドウでも、行を選んでも表の大きさは変わりません</li>
+          <li>「参加者に公開」で、参加者向けの結果のページを作ります。公開するのは名前・得点・判定だけで、ユーザー ID と打った言葉は公開しません。ページは 30 日で消えます。公開にはニコニコへのログインが必要です</li>
+          <li>公開すると、URL・「配信画面に QR コード」・「公開をやめる」のボタンが出ます。「配信画面に QR コード」を押すと、配信用の画面の右下に結果のページの QR コードを出し、もう一度押すと消します。次の曲を始めると QR コードは消えます</li>
+          <li>「記録をクリア」で、全員の前回順位と、通しの合計点数を消します（確かめてから消します）。今の曲の点数と順位は残り、次の曲から数え直します。セットリストの欄の「記録をクリア」も同じです</li>
+        </ul>
+
+        <h3 id="records">難易度と曲ごとの記録</h3>
+        <ul>
+          <li>曲を読み込むと、流す前に、配信用の画面に曲名・難易度（★1〜5）・この曲の最高点を出します</li>
+          <li>難易度は、参加者が打たなければならない速さ（読みの文字数 ÷ 秒）から決める目安です。曲全体の平均と、いちばん忙しい 15 秒の速さを合わせて、かんたん・やさしい・ふつう・むずかしい・とてもむずかしいの 5 段階にします</li>
+          <li>番組に接続して遊ぶと、曲ごとに参加者の点数を記録します。ランキングでは、自己ベストを更新した人に「自己ベスト」、この曲の最高点を更新した人に「最高点」の印を付けます。「採点結果」では、今回より前の自己ベストを見られます</li>
+          <li>同じ曲かどうかは、歌詞の中身で見分けます。ファイル名やフォルダが違っても、歌詞が同じなら同じ曲です。タイムタグや読みを直しても、記録は続きます</li>
+          <li>参加者はユーザー ID で見分けます。184（匿名）でコメントした人は、番組ごとに ID が変わるので、記録がつながりません</li>
+          <li>記録はこのブラウザの中だけに置き、サーバーには送りません。設定の「記録」で、記録のオン・オフ、ファイルへの書き出し・読み込み、すべて消すことができます。デモとテストのコメントは記録しません</li>
+        </ul>
+
+        <h3 id="effects">演出</h3>
+        <ul>
+          <li>画面の下の「演出」ボタンで、紙吹雪と効果音（歓声・拍手・ドラムロール・ファンファーレ）のボタンを出せます</li>
+          <li>効果音はブラウザの中で合成した音です。設定の「演出」で、手持ちの音声ファイルに差し替えられます</li>
+          <li>設定の「演出」で、ランキングの前にドラムロール、1 位でファンファーレと紙吹雪を自動で出せます。数字キー（1〜5）で出す設定もあります（文字の入力中は効きません）</li>
+          <li>紙吹雪は、配信の映像が崩れにくいよう、大きめの破片を少しだけ、ゆっくり降らせます</li>
+          <li>効果音はこのページから鳴ります。配信に乗せるには、配信ソフトでブラウザの音を取り込んでください</li>
+        </ul>
+
+        <h3 id="setlist">セットリストと通しのランキング</h3>
+        <p>
+          何曲か続けて遊ぶときは、画面の下の「セットリスト」で欄を出し、曲を読み込んでから「今の曲を追加」で並べます。「次の曲を読み込む」で順に読み込めます。「通しのランキングを表示」で、何曲かの合計点数のランキングを配信用の画面に出します。ページを読み込み直すと、セットリストは消えます。
+        </p>
+
+        <h3 id="screen">画面と文字</h3>
+        <ul>
+          <li>設定の「画面」で、画面の大きさ、背景の画像と動画の表示方法、開始前のカウントダウン（3 秒・5 秒・なし）、プレイ中の参加人数と上位 3 人の表示を選べます</li>
+          <li>設定の「文字」で、ログ・歌詞・ランキング・再生時間・曲名のフォントと色を選べます。Chrome・Edge では「パソコンのフォントをすべて表示」で、パソコンに入っているフォントを選べます（初回はブラウザが許可を求めます）。選んだフォントにない文字は、ふだんのフォントで表示します</li>
+          <li>「操作パネル」で、文字の大きさなどを変えるボタンを、このページの画面の横に出せます</li>
+        </ul>
+
+        <h3 id="demo">デモ</h3>
+        <p>
+          「ツール」→「デモ」で、デモ用の曲と、自動で打つダミーの参加者を使って、歌詞の表示・採点・ランキング・採点結果までを試せます。ニコニコには接続しません。デモの採点結果の「参加者に公開」は、サーバーには送らず、このブラウザの中だけで試せます（ログインは要りません）。
+        </p>
+
+        <h3 id="keep">配信を止めないために</h3>
+        <ul>
+          <li>プレイ中・番組に接続中・配信用ウィンドウを出している間は、パソコンの画面が消えないようにします</li>
+          <li>番組に接続しているあいだは、「接続」の横に、この 1 分間のコメント数を出します。コメントが届いているかの目安にしてください</li>
+        </ul>
+      </section>
+
+      <!-- ================= Windows 版との違い ================= -->
+      <section id="differences" role="tabpanel" aria-labelledby="tab-differences">
+        <h2>Windows 版との違い</h2>
+        <p>
+          採点・ランキング・歌詞の読み込みは、Windows 版と同じ処理で動きます。ブラウザの制限のため、いくつかの機能は使い方が変わったり、使えなかったりします。
+        </p>
+
+        <h3 id="unavailable">Web 版でできないこと</h3>
+        <table>
+          <thead>
+            <tr><th>Windows 版の機能</th><th>Web 版では</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>WMV・WMA・MIDI などの再生</td>
+              <td>ブラウザが再生できない形式は使えません。MP4・MP3・M4A などに変換してください。</td>
+            </tr>
+            <tr>
+              <td>置換ファイルを歌詞ファイルと同じフォルダに保存する</td>
+              <td>ダウンロードになります。ダウンロードしたファイルを曲のフォルダに移してください。同じ名前のファイルがあっても「(2)」は付けません（ブラウザが付けることがあります）。</td>
+            </tr>
+            <tr>
+              <td>設定ファイルの保存フォルダを開く</td>
+              <td>設定はブラウザに保存するので、この機能はありません。</td>
+            </tr>
+            <tr>
+              <td>Windows 版の設定・アカウント連携の引き継ぎ</td>
+              <td>引き継げません。Web 版で設定し直し、ニコニコにログインしてください。</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="changed">使い方が変わること</h3>
+        <table>
+          <thead>
+            <tr><th>項目</th><th>Windows 版</th><th>Web 版</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>配信のしかた</td>
+              <td>ニコ生タイピングのウィンドウをキャプチャする</td>
+              <td>「配信用ウィンドウ」を開いて、そのウィンドウをキャプチャする（<a href="#broadcast">配信のしかた</a>）</td>
+            </tr>
+            <tr>
+              <td>最前面に表示</td>
+              <td>ウィンドウを最前面に表示する</td>
+              <td>「最前面ウィンドウ」に表示する（Chrome・Edge だけ）</td>
+            </tr>
+            <tr>
+              <td>曲の読み込み</td>
+              <td>XML か LRC のファイルを選ぶ</td>
+              <td>曲のフォルダを選ぶ、ファイルをまとめて選ぶ、またはフォルダかファイルを画面にドロップする</td>
+            </tr>
+            <tr>
+              <td>アカウント連携</td>
+              <td>ブラウザで表示した認可コードを貼り付ける</td>
+              <td>「ニコニコにログイン」でログインする</td>
+            </tr>
+            <tr>
+              <td>番組の指定</td>
+              <td>番組 ID（lv…）</td>
+              <td>番組 ID（lv…）、チャンネル（ch…）、コミュニティ（co…）、番組の URL</td>
+            </tr>
+            <tr>
+              <td>置換ファイルの生成</td>
+              <td>NMeCab（辞書は NAIST-jdic）で読みを付ける</td>
+              <td>kuromoji.js（辞書は IPADIC）で読みを付ける。辞書が違うので、付く読みが少し違うことがあります</td>
+            </tr>
+            <tr>
+              <td>置換後歌詞表示の「再読み込み」</td>
+              <td>ファイルを読み直す</td>
+              <td>Chrome・Edge では Windows 版と同じです。ほかのブラウザでは、曲を読み込んだあとにファイルを編集しても読み直せません（曲を読み込み直してください）</td>
+            </tr>
+            <tr>
+              <td>動作確認用のコメントをファイルから入力する</td>
+              <td>実行ファイルと同じフォルダの NamaTyping_TestComments.txt を読む</td>
+              <td>「ファイルから入力」でファイルを選ぶ</td>
+            </tr>
+            <tr>
+              <td>画面の大きさ・画像と動画の表示方法</td>
+              <td>ツールバー</td>
+              <td>設定、または操作パネル</td>
+            </tr>
+            <tr>
+              <td>歌詞の行数を変える</td>
+              <td>次の行が出たときに反映する</td>
+              <td>すぐに反映する</td>
+            </tr>
+            <tr>
+              <td>ログのお知らせ（アプリ名とバージョンなど）</td>
+              <td>「0: 」を付けて表示する</td>
+              <td>番号を付けずに表示する</td>
+            </tr>
+            <tr>
+              <td>設定の保存先</td>
+              <td>Windows のユーザーごとの設定ファイル</td>
+              <td>ブラウザ。ブラウザやプロファイルを変えると、設定は引き継がれません</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="added">Web 版で増えた機能</h3>
+        <p>使い方は、それぞれのリンク先を見てください。</p>
+        <ul>
+          <li>配信用ウィンドウ・最前面ウィンドウ：配信に映す画面だけを別のウィンドウに出す（<a href="#broadcast">配信のしかた</a>）</li>
+          <li>操作パネル：操作用のボタンを、配信に映らないところに出す（<a href="#screen">画面と文字</a>）</li>
+          <li>採点結果の公開・QR コード・別ウィンドウ・記録のクリア（<a href="#results">採点結果</a>）</li>
+          <li>ランキングの飾り：1〜3 位のカップ（金・銀・銅）と、前回順位と比べた上がり下がり（▲・▼）</li>
+          <li>文字のフォントと色の設定（<a href="#screen">画面と文字</a>）</li>
+          <li>紙吹雪と効果音（<a href="#effects">演出</a>）</li>
+          <li>開始前のカウントダウン、プレイ中の参加人数と上位 3 人の表示（<a href="#screen">画面と文字</a>）</li>
+          <li>セットリストと通しのランキング（<a href="#setlist">セットリストと通しのランキング</a>）</li>
+          <li>参加者向けのページで名前で探す、自分の順位と点数を X にポストする</li>
+          <li>画面が消えないようにする、配信用ウィンドウが隠れたら知らせる、コメント数の表示（<a href="#keep">配信を止めないために</a>）</li>
+          <li>曲の難易度、曲ごとの記録（自己ベスト・この曲の最高点）（<a href="#records">難易度と曲ごとの記録</a>）</li>
+          <li>デモ（<a href="#demo">デモ</a>）</li>
+          <li>フォルダやファイルのドロップで曲を読み込む</li>
+          <li>番組をチャンネル・コミュニティ・URL でも指定する</li>
+        </ul>
+      </section>
+
+      <!-- ================= バージョン履歴 ================= -->
+      <section id="history" role="tabpanel" aria-labelledby="tab-history">
+        <h2>バージョン履歴</h2>
+        <p>Web 版の履歴です。Windows 版の履歴は、<a href="https://github.com/jz5/namatyping/releases" target="_blank" rel="noopener">GitHub のリリース</a>を見てください（外部のサイトです）。</p>
+
+        <h3>Web 0.2.0（2026-12-06）</h3>
+        <ul>
+          <li>採点結果を別ウィンドウに出せるようにした。行を選んでも表の大きさが変わらないようにした</li>
+          <li>前回順位と合計点数を消す「記録をクリア」を追加</li>
+          <li>ランキングに、1〜3 位のカップと、前回順位と比べた上がり下がり（▲・▼）を追加</li>
+          <li>演出（紙吹雪と、歓声・拍手・ドラムロール・ファンファーレの効果音）を追加</li>
+          <li>開始前のカウントダウンと、プレイ中の参加人数・上位 3 人の表示を追加</li>
+          <li>セットリストと通しのランキングを追加</li>
+          <li>参加者向けのページに、名前で探す機能と X へのポストを追加</li>
+          <li>プレイ中に画面が消えないようにした。配信用ウィンドウが隠れたら知らせるようにした。1 分間のコメント数を表示</li>
+          <li>デモで「参加者に公開」を試せるようにした（このブラウザの中だけ）</li>
+          <li>ログアウトの前に確かめるようにした</li>
+          <li>設定をタブに分けた。画面の大きさを一覧から選べるようにした</li>
+          <li>曲の難易度（★1〜5）を出すようにした。曲を流す前に、曲名・難易度・この曲の最高点を配信用の画面に出す</li>
+          <li>曲ごとに参加者の点数を記録し、ランキングに「自己ベスト」「最高点」の印を付けるようにした。同じ曲かは歌詞の中身で見分ける。記録は書き出し・読み込みができる</li>
+          <li>画面の上と下のボタンを、作業の流れに沿って並べ直した。たまに使うものは「ツール」にまとめた</li>
+          <li>ヘルプをタブに分け、使い方・バージョン履歴・ライセンスを追加</li>
+        </ul>
+
+        <h3>Web 0.1.0（2026-12-06）</h3>
+        <ul>
+          <li>最初の公開。Windows 版の機能（採点・ランキング・歌詞の読み込み・置換ファイル生成・一人プレイなど）をブラウザに移した</li>
+          <li>配信用ウィンドウと最前面ウィンドウを追加</li>
+          <li>「ニコニコにログイン」でログインして番組に接続するようにした</li>
+          <li>採点結果の公開（参加者向けのページと QR コード）を追加</li>
+          <li>文字のフォントと色の設定、操作パネル、デモを追加</li>
+        </ul>
+      </section>
+
+      <!-- ================= ライセンス ================= -->
+      <section id="license" role="tabpanel" aria-labelledby="tab-license">
+        <h2>ライセンス</h2>
+        <p>
+          ニコ生タイピング Web 版は、Microsoft Public License（Ms-PL）で公開されている<a href="https://github.com/jz5/namatyping">ニコ生タイピング（Windows 版）</a>のソースコードをもとに作っています。また、次のソフトウェアとデータを使っています。それぞれの著作権表示とライセンスを載せます。
+        </p>
+
+        <table class="licenses">
+          <thead>
+            <tr><th>名前</th><th>使っているところ</th><th>ライセンス</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><a href="https://github.com/jz5/namatyping">ニコ生タイピング（Windows 版）</a></td><td>採点・ランキング・歌詞の読み込みなど</td><td><a href="#license-mspl">Ms-PL</a></td></tr>
+            <tr><td><a href="https://github.com/patdx/kuromoji.js">kuromoji.js（@patdx/kuromoji）</a></td><td>置換ファイル生成の読み付け</td><td><a href="#license-apache">Apache License 2.0</a></td></tr>
+            <tr><td><a href="https://taku910.github.io/mecab/">mecab-ipadic-2.7.0-20070801</a></td><td>置換ファイル生成の辞書</td><td><a href="#license-ipadic">IPADIC のライセンス</a></td></tr>
+            <tr><td><a href="https://github.com/bufbuild/protobuf-es">Protobuf-ES（@bufbuild/protobuf）</a></td><td>コメントの受信</td><td><a href="#license-apache">Apache License 2.0</a>、<a href="#license-protobuf">BSD 3-Clause</a></td></tr>
+            <tr><td><a href="https://github.com/n-air-app/nicolive-comment-protobuf">nicolive-comment-protobuf</a></td><td>コメントの受信（データの形式の定義）</td><td><a href="#license-nair">MIT License</a></td></tr>
+            <tr><td><a href="https://github.com/kazuhikoarase/qrcode-generator">QR Code Generator</a></td><td>採点結果の QR コード</td><td><a href="#license-qrcode">MIT License</a></td></tr>
+          </tbody>
+        </table>
+        <p class="note">QR コードは株式会社デンソーウェーブの登録商標です。</p>
+
+        <h3 id="license-mspl">ニコ生タイピング（Windows 版）</h3>
+        <pre>Microsoft Public License (Ms-PL)
+
+This license governs use of the accompanying software. If you use the software, you accept this license. If you do not accept the license, do not use the software.
+
+1. Definitions
+
+The terms &quot;reproduce,&quot; &quot;reproduction,&quot; &quot;derivative works,&quot; and &quot;distribution&quot; have the same meaning here as under U.S. copyright law.
+
+A &quot;contribution&quot; is the original software, or any additions or changes to the software.
+
+A &quot;contributor&quot; is any person that distributes its contribution under this license.
+
+&quot;Licensed patents&quot; are a contributor&#x27;s patent claims that read directly on its contribution.
+
+2. Grant of Rights
+
+(A) Copyright Grant- Subject to the terms of this license, including the license conditions and limitations in section 3, each contributor grants you a non-exclusive, worldwide, royalty-free copyright license to reproduce its contribution, prepare derivative works of its contribution, and distribute its contribution or any derivative works that you create.
+
+(B) Patent Grant- Subject to the terms of this license, including the license conditions and limitations in section 3, each contributor grants you a non-exclusive, worldwide, royalty-free license under its licensed patents to make, have made, use, sell, offer for sale, import, and/or otherwise dispose of its contribution in the software or derivative works of the contribution in the software.
+
+3. Conditions and Limitations
+
+(A) No Trademark License- This license does not grant you rights to use any contributors&#x27; name, logo, or trademarks.
+
+(B) If you bring a patent claim against any contributor over patents that you claim are infringed by the software, your patent license from such contributor to the software ends automatically.
+
+(C) If you distribute any portion of the software, you must retain all copyright, patent, trademark, and attribution notices that are present in the software.
+
+(D) If you distribute any portion of the software in source code form, you may do so only under this license by including a complete copy of this license with your distribution. If you distribute any portion of the software in compiled or object code form, you may only do so under a license that complies with this license.
+
+(E) The software is licensed &quot;as-is.&quot; You bear the risk of using it. The contributors give no express warranties, guarantees or conditions. You may have additional consumer rights under your local laws which this license cannot change. To the extent permitted under your local laws, the contributors exclude the implied warranties of merchantability, fitness for a particular purpose and non-infringement.</pre>
+
+        <h3 id="license-ipadic">mecab-ipadic-2.7.0-20070801</h3>
+        <pre>Copyright 2000, 2001, 2002, 2003 Nara Institute of Science
+and Technology. All Rights Reserved.
+
+Use, reproduction, and distribution of this software is permitted.
+Any copy of this software, whether in its original form or modified,
+must include both the above copyright notice and the following
+paragraphs.
+
+Nara Institute of Science and Technology (NAIST),
+the copyright holders, disclaims all warranties with regard to this
+software, including all implied warranties of merchantability and
+fitness, in no event shall NAIST be liable for
+any special, indirect or consequential damages or any damages
+whatsoever resulting from loss of use, data or profits, whether in an
+action of contract, negligence or other tortuous action, arising out
+of or in connection with the use or performance of this software.
+
+A large portion of the dictionary entries
+originate from ICOT Free Software. The following conditions for ICOT
+Free Software applies to the current dictionary as well.
+
+Each User may also freely distribute the Program, whether in its
+original form or modified, to any third party or parties, PROVIDED
+that the provisions of Section 3 (&quot;NO WARRANTY&quot;) will ALWAYS appear
+on, or be attached to, the Program, which is distributed substantially
+in the same form as set out herein and that such intended
+distribution, if actually made, will neither violate or otherwise
+contravene any of the laws and regulations of the countries having
+jurisdiction over the User or the intended distribution itself.
+
+NO WARRANTY
+
+The program was produced on an experimental basis in the course of the
+research and development conducted during the project and is provided
+to users as so produced on an experimental basis. Accordingly, the
+program is provided without any warranty whatsoever, whether express,
+implied, statutory or otherwise. The term &quot;warranty&quot; used herein
+includes, but is not limited to, any warranty of the quality,
+performance, merchantability and fitness for a particular purpose of
+the program and the nonexistence of any infringement or violation of
+any right of any third party.
+
+Each user of the program will agree and understand, and be deemed to
+have agreed and understood, that there is no warranty whatsoever for
+the program and, accordingly, the entire risk arising from or
+otherwise connected with the program is assumed by the user.
+
+Therefore, neither ICOT, the copyright holder, or any other
+organization that participated in or was otherwise related to the
+development of the program and their respective officials, directors,
+officers and other employees shall be held liable for any and all
+damages, including, without limitation, general, special, incidental
+and consequential damages, arising out of or otherwise in connection
+with the use or inability to use the program or any product, material
+or result produced or otherwise obtained by using the program,
+regardless of whether they have been advised of, or otherwise had
+knowledge of, the possibility of such damages at any time during the
+project or thereafter. Each user will be deemed to have agreed to the
+foregoing by his or her commencement of use of the program. The term
+&quot;use&quot; as used herein includes, but is not limited to, the use,
+modification, copying and distribution of the program and the
+production of secondary products from the program.
+
+In the case where the program, whether in its original form or
+modified, was distributed or delivered to or received by a user from
+any person, organization or entity other than ICOT, unless it makes or
+grants independently of ICOT any specific warranty to the user in
+writing, such person, organization or entity, will also be exempted
+from and not be held liable to the user for any such damages as noted
+above as far as the program is concerned.</pre>
+
+        <h3 id="license-protobuf">Protobuf-ES（Google の Protocol Buffers から移したコード）</h3>
+        <pre>Copyright 2008 Google Inc.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+&quot;AS IS&quot; AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Code generated by the Protocol Buffer compiler is owned by the owner
+of the input file used when generating it.  This code is not
+standalone and requires a support library to be linked with it.  This
+support library is itself covered by the above license.</pre>
+
+        <h3 id="license-nair">nicolive-comment-protobuf</h3>
+        <pre>MIT License
+
+Copyright (c) 2024 n-air-app
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre>
+
+        <h3 id="license-qrcode">QR Code Generator</h3>
+        <pre>MIT License
+
+Copyright (c) 2009 Kazuhiko Arase
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre>
+
+        <h3 id="license-apache">Apache License 2.0（kuromoji.js・Protobuf-ES）</h3>
+        <pre>kuromoji.js
+Copyright 2014 Takuya Asano
+Copyright 2010-2014 Atilika Inc. and contributors
+
+Protobuf-ES
+Copyright 2021-2026 Buf Technologies, Inc.
+
+Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      &quot;License&quot; shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      &quot;Licensor&quot; shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      &quot;Legal Entity&quot; shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      &quot;control&quot; means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      &quot;You&quot; (or &quot;Your&quot;) shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      &quot;Source&quot; form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      &quot;Object&quot; form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      &quot;Work&quot; shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      &quot;Derivative Works&quot; shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      &quot;Contribution&quot; shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, &quot;submitted&quot;
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as &quot;Not a Contribution.&quot;
+
+      &quot;Contributor&quot; shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a &quot;NOTICE&quot; text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an &quot;AS IS&quot; BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets &quot;[]&quot;
+      replaced with your own identifying information. (Don&#x27;t include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same &quot;printed page&quot; as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.</pre>
+      </section>
     </main>
   </body>
 </html>

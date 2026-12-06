@@ -41,6 +41,34 @@ export interface Settings {
   rankingColor: string;
   timeColor: string;
   titleColor: string;
+  /** セットリストの欄を出す（Web 版で追加） */
+  showSetlist: boolean;
+  /** 演出（Web 版で追加） */
+  showEffectsBar: boolean;
+  /** 効果音の音量（0〜1） */
+  effectVolume: number;
+  /** 紙吹雪の量。low は画面の上のほうだけ */
+  confettiAmount: "low" | "normal";
+  /** ランキングを出す前にドラムロールを鳴らす */
+  autoDrumroll: boolean;
+  /** 1 位を出したらファンファーレを鳴らす */
+  autoFanfare: boolean;
+  /** 1 位を出したら紙吹雪を降らせる */
+  autoConfetti: boolean;
+  /** 数字キー（1〜5）で演出を出す */
+  effectShortcuts: boolean;
+  /** 開始前のカウントダウンの秒数（0 でしない） */
+  countdownSeconds: number;
+  /** プレイ中に上位 3 人を出す */
+  showLiveTop: boolean;
+  /** プレイ中に参加人数を出す */
+  showParticipantCount: boolean;
+  /** 曲を読み込んだら、曲名・難易度・この曲の最高点を画面に出す */
+  showSongInfo: boolean;
+  /** 曲ごとの点数を記録する（このブラウザの中） */
+  recordScores: boolean;
+  /** ランキングに「自己ベスト」「最高点」の印を付ける */
+  showRecordBadges: boolean;
   /** 画面の操作ボタンを、画面の上（マウスを乗せたとき）ではなく横のパネルに出す（Web 版で追加） */
   showControlPanel: boolean;
 }
@@ -72,6 +100,20 @@ export const DEFAULT_SETTINGS: Settings = {
   rankingFontFamily: "",
   timeFontFamily: "",
   titleFontFamily: "",
+  showSetlist: false,
+  showEffectsBar: false,
+  effectVolume: 0.6,
+  confettiAmount: "low",
+  autoDrumroll: false,
+  autoFanfare: false,
+  autoConfetti: true,
+  effectShortcuts: false,
+  countdownSeconds: 3,
+  showLiveTop: true,
+  showParticipantCount: true,
+  showSongInfo: true,
+  recordScores: true,
+  showRecordBadges: true,
   messageColor: "#ffffff",
   lyricColor: "#ffffff",
   lyricSungColor: "#ffa500",
@@ -119,6 +161,8 @@ export function loadSettings(): Settings {
       if (typeof saved[k] === typeof DEFAULT_SETTINGS[k]) (s as Record<string, unknown>)[k] = saved[k];
     }
     for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
+    if (s.confettiAmount !== "low" && s.confettiAmount !== "normal") s.confettiAmount = DEFAULT_SETTINGS.confettiAmount;
+    if (![0, 3, 5].includes(s.countdownSeconds)) s.countdownSeconds = DEFAULT_SETTINGS.countdownSeconds;
     return s;
   } catch {
     return { ...DEFAULT_SETTINGS };

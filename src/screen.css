@@ -272,7 +272,11 @@
   -webkit-background-clip: text;
   background-clip: text;
 }
+.nt-lyrics {
+  grid-area: 1 / 1;
+}
 .nt-title {
+  grid-area: 2 / 1;
   justify-self: end;
   display: flex;
   align-items: center;
@@ -307,6 +311,56 @@
 .nt-rank .nt-red {
   color: red;
 }
+/* 1〜3 位のカップ。ほかの順位も同じ幅を空けて、順位の数字をそろえる */
+.nt-cup {
+  display: inline-block;
+  width: 1.05em;
+  align-self: center;
+  line-height: 0;
+}
+.nt-cup svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+.nt-rank-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 前回順位と比べた上がり下がり */
+.nt-rank .rank-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1em;
+  align-self: center;
+  line-height: 1;
+  font-size: 0.7em;
+  flex: none;
+}
+.nt-rank .rank-change svg {
+  width: 0.9em;
+  height: 0.9em;
+  flex: none;
+  /* 文字の影（nt-shadow）は図には付かないので、背景が明るくても見えるように縁取る */
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+}
+.nt-rank .rank-up {
+  color: #74e08a;
+}
+.nt-rank .rank-down {
+  color: #ff8f86;
+}
+.nt-rank .rank-same {
+  color: #c8ccd2;
+}
+.nt-rank-head {
+  font-family: var(--ranking-font);
+  font-size: calc(var(--ranking-size) * 0.75);
+  font-weight: bold;
+  color: var(--ranking-color, #fff);
+  margin-bottom: 2px;
+}
 
 /* 開始：歌詞を 1 秒で出し、ランキングは 1 秒後に薄くして隠す */
 .nt-playing .nt-lyrics-grid {
@@ -331,4 +385,159 @@
 /* 最後の歌詞を出したらタイトルを出し、ランキングを隠す */
 .nt-title-shown .nt-ranking-grid {
   visibility: hidden;
+}
+
+/* ---- 演出（Web 版で追加） ---- */
+
+/* 紙吹雪。画面全体に重ね、操作のじゃまをしない */
+.nt-confetti {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.nt-confetti[hidden] {
+  display: none;
+}
+
+/* 開始前のカウントダウン */
+.nt-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.nt-countdown[hidden] {
+  display: none;
+}
+.nt-countdown-number {
+  font-size: 32cqh;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  animation: nt-count 1s ease-out both;
+}
+@keyframes nt-count {
+  0% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* プレイ中の参加人数と上位 3 人（ログの右上） */
+.nt-live {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-weight: bold;
+  font-family: var(--ranking-font);
+  color: var(--ranking-color, #fff);
+  pointer-events: none;
+}
+.nt-live[hidden] {
+  display: none;
+}
+/* 「未接続」を出しているときは、その下に出す */
+.nt-offline .nt-live {
+  top: 40px;
+}
+.nt-live-count {
+  font-size: 13px;
+}
+.nt-live-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+}
+.nt-live-name {
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-live-score {
+  min-width: 3.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 曲を流す前の紹介（Web 版で追加） ---- */
+/* 紹介を出しているあいだは、前の曲のランキングを隠す */
+.nt-song-intro .nt-ranking-grid {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.5s linear,
+    visibility 0s linear 0.5s;
+}
+.nt-song-card {
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 90%;
+  font-family: var(--title-font);
+  color: var(--title-color, #fff);
+  font-weight: bold;
+  text-align: center;
+  pointer-events: none;
+}
+.nt-song-card[hidden] {
+  display: none;
+}
+.nt-song-title {
+  font-size: 26px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-song-row {
+  font-size: 17px;
+}
+.nt-stars {
+  color: #ffc83d;
+  letter-spacing: 1px;
+}
+.nt-song-new {
+  opacity: 0.85;
+}
+
+/* ランキングの「自己ベスト」「最高点」の印 */
+.nt-badge {
+  flex: none;
+  align-self: center;
+  padding: 0 0.4em;
+  border-radius: 0.3em;
+  font-size: 0.6em;
+  line-height: 1.5;
+  text-shadow: none;
+  color: #000;
+}
+.nt-badge-self {
+  background: #7fd3ff;
+}
+.nt-badge-song {
+  background: #ffc83d;
 }

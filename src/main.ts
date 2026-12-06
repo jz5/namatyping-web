@@ -8,12 +8,18 @@ import { BroadcastWindow, pipSupported, type BroadcastKind } from "./broadcast";
 import { ControlPanel } from "./controlPanel";
 import { applyIcons } from "./icons";
 import { installBalloons, setTip } from "./balloon";
+import { cupSvg, rankChangeElement } from "./rankBadge";
+import { SetlistPanel } from "./setlist";
+import { indexedDbStore, SOUND_IDS, SOUND_LABELS, SoundBoard, type SoundId } from "./sounds";
 import { DEMO_LABEL, DEMO_RESULTS_KEY, DEMO_RESULTS_PATH, demoFiles, DemoRun } from "./demo";
+import { ResultsWindow } from "./resultsWindow";
+import { applyPlay, exportRecords, indexedDbRecords, mergeRecords, parseRecordsFile, type RecordStore } from "./records";
+import { songKey, stars } from "./core/songInfo";
 import { FontCatalog, FontPicker } from "./fontPicker";
 import { sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
 import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
 import { findCandidates, loadLyrics, readLyricsFiles, type Lyrics } from "./core/lyrics";
-import { COLOR_KEYS, DEFAULT_SETTINGS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
+import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
 import { formatTime, linesWithoutBlank } from "./core/text";
 import { CommentReceiver, CommentSource, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
 import { MediaPlayer } from "./player";
@@ -37,6 +43,13 @@ const screenHome = $("screen-home");
 screen.mount(screenHome);
 /** 画面を移す。移した先で再生を再開できなければ、クリックで再開してもらう */
 function mountScreen(container: HTMLElement): void {
+  // 配信用ウィンドウを前にしているときも、数字キーで演出を出せるように
+  container.ownerDocument.addEventListener("keydown", effectShortcut);
+  // 配信用ウィンドウが隠れたら知らせる。スリープを防ぐ処理も、見えているウィンドウでやり直す
+  container.ownerDocument.addEventListener("visibilitychange", () => {
+    renderBroadcastWarning();
+    void updateWakeLock();
+  });
   void player
     .keepStateDuring(() => screen.mount(container))
     .then((ok) => {
@@ -48,7 +61,46 @@ function mountScreen(container: HTMLElement): void {
 const broadcast = new BroadcastWindow(screen, screenHome, mountScreen, (open) => {
   stage.classList.toggle("popped", open);
   renderButtons();
+  renderBroadcastWarning();
+  void updateWakeLock();
 });
+
+/** 配信用ウィンドウが隠れている（最小化・ほかのウィンドウの下）と、ブラウザが描画を止める。そのときに知らせる */
+function renderBroadcastWarning(): void {
+  const hidden = broadcast.isOpen && screen.window.document.visibilityState === "hidden";
+  $("broadcast-warning").hidden = !hidden;
+}
+
+// ---- スリープを防ぐ（Web 版で追加） ----
+// プレイ中・配信用ウィンドウを出している間・番組に接続している間は、画面を消さない（消えると配信が止まる）
+let wakeLock: WakeLockSentinel | null = null;
+async function updateWakeLock(): Promise<void> {
+  const want = game.playing || game.connected || broadcast.isOpen;
+  if (!want) {
+    const w = wakeLock;
+    wakeLock = null;
+    await w?.release().catch(() => {});
+    return;
+  }
+  if (wakeLock && !wakeLock.released) return;
+  // 見えているウィンドウからしか頼めないので、このページか配信用ウィンドウの見えている方で頼む
+  const win = document.visibilityState === "visible" ? window : screen.window;
+  if (win.document.visibilityState !== "visible" || !("wakeLock" in win.navigator)) return;
+  try {
+    wakeLock = await win.navigator.wakeLock.request("screen");
+  } catch {
+    // 電池の残りが少ないときなどは断られる。そのときは何もしない
+  }
+}
+document.addEventListener("visibilitychange", () => void updateWakeLock());
+
+// コメントの勢い（この 1 分間のコメント数）
+setInterval(() => {
+  const n = game.commentsPerMinute;
+  const el = $("comment-rate");
+  el.hidden = !game.connected && n === 0;
+  el.textContent = `コメント ${n}/分`;
+}, 1000);
 
 let receiver: CommentReceiver | null = null;
 let connectedProgram = ""; // 接続中の番組 ID（表示用）
@@ -61,7 +113,10 @@ game.on("settings", () => {
   broadcast.fit();
   renderSettings();
 });
-game.on("state", renderButtons);
+game.on("state", () => {
+  renderButtons();
+  void updateWakeLock();
+});
 game.on("status", () => ($("status").textContent = game.statusMessage));
 game.on("lyrics", () => {
   const title = game.lyricTitle || APP_TITLE;
@@ -247,21 +302,41 @@ async function openSource(source: FileSource): Promise<void> {
   }
   const name = candidates.length === 1 ? candidates[0] : await chooseCandidate(candidates);
   if (!name) return;
-  const { lyrics, message } = await loadLyrics(source, name);
-  if (message) game.setStatus(message);
-  if (!lyrics) return;
-  await applyLyrics(lyrics);
-  if (!message) game.setStatus(`読み込みました: ${lyrics.title}`);
+  await loadSong(source, name);
 }
 
-async function applyLyrics(lyrics: Lyrics): Promise<void> {
+/** 今読み込んでいる曲（セットリストに足すため） */
+let loadedSong: { title: string; source: FileSource; file: string } | null = null;
+
+async function loadSong(source: FileSource, name: string): Promise<boolean> {
+  if (game.playing) return false;
+  const { lyrics, message } = await loadLyrics(source, name);
+  if (message) game.setStatus(message);
+  if (!lyrics) return false;
+  if (!(await applyLyrics(lyrics))) return false;
+  loadedSong = { title: lyrics.title, source, file: name };
+  setlist.loaded(source, name);
+  if (!message) game.setStatus(`読み込みました: ${lyrics.title}`);
+  return true;
+}
+
+// ---- セットリストと通しのランキング（Web 版で追加） ----
+
+const setlist = new SetlistPanel(game, $("setlist-panel"), {
+  load: (item) => void loadSong(item.source, item.file),
+  loaded: () => (loadedSong ? { ...loadedSong, level: game.difficulty?.level } : null),
+  clearRecords: () => void clearRecords(),
+});
+
+async function applyLyrics(lyrics: Lyrics): Promise<boolean> {
   const media = await lyrics.source.get((lyrics.videoFile ?? lyrics.soundFile)!);
   const image = lyrics.imageFile ? await lyrics.source.get(lyrics.imageFile) : null;
   if (!media) {
     game.setStatus("動画またはサウンドファイルを読み込めません");
-    return;
+    return false;
   }
   game.load(lyrics);
+  void refreshSongRecord();
   screen.setImage(image);
   mediaName = media.name;
   mediaIsVideo = !!lyrics.videoFile;
@@ -270,6 +345,7 @@ async function applyLyrics(lyrics: Lyrics): Promise<void> {
   player.pause();
   player.seek(0);
   renderButtons();
+  return true;
 }
 
 let mediaName = "";
@@ -386,10 +462,29 @@ $("open-files").addEventListener("click", () => void openFiles());
 // ---- 開始・終了 ----
 
 $("play").addEventListener("click", () => {
-  game.play();
+  if (!game.canPlay || screen.countingDown) return;
+  const seconds = game.settings.countdownSeconds;
+  const start = () => {
+    game.play();
+    renderButtons();
+  };
+  if (seconds > 0) {
+    // 開始前のカウントダウン（Web 版で追加）。その間に「終了」を押すとやめる
+    screen.startCountdown(seconds, start);
+    renderButtons();
+  } else {
+    start();
+  }
   screen.root.focus();
 });
-$("stop").addEventListener("click", () => game.stop());
+$("stop").addEventListener("click", () => {
+  if (screen.countingDown) {
+    screen.cancelCountdown();
+    renderButtons();
+    return;
+  }
+  game.stop();
+});
 
 const volume = $<HTMLInputElement>("volume");
 volume.value = String(Math.round(game.settings.volume * 100));
@@ -451,26 +546,89 @@ function setSpeed(v: number): void {
 
 // ---- ツールバーの切り替え ----
 
-function bindToggle(buttonId: string, key: "showSinglePlayBar" | "showTestBar" | "showControlPanel"): void {
+function bindToggle(buttonId: string, key: "showSinglePlayBar" | "showTestBar" | "showControlPanel" | "showEffectsBar" | "showSetlist"): void {
   $(buttonId).addEventListener("click", () => game.updateSettings({ [key]: !game.settings[key] }));
 }
 bindToggle("toggle-single", "showSinglePlayBar");
 bindToggle("toggle-test", "showTestBar");
 bindToggle("toggle-panel", "showControlPanel");
+bindToggle("toggle-effects", "showEffectsBar");
+bindToggle("toggle-setlist", "showSetlist");
 new ControlPanel(game, $("control-panel"));
+
+// ---- ツールのメニュー（たまに使うものをまとめる） ----
+{
+  const button = $("tools");
+  const menu = $("tools-menu");
+  const items = () => [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  menu.addEventListener("toggle", (e) => {
+    const open = (e as ToggleEvent).newState === "open";
+    button.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    // ボタンの下に、右端をそろえて出す
+    const r = button.getBoundingClientRect();
+    menu.style.top = `${r.bottom + 4}px`;
+    menu.style.left = `${Math.max(8, r.right - menu.offsetWidth)}px`;
+    items()[0]?.focus();
+  });
+  // 選んだら閉じる
+  menu.addEventListener("click", (e) => {
+    if ((e.target as Element).closest("button")) menu.hidePopover();
+  });
+  menu.addEventListener("keydown", (e) => {
+    const list = items();
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (d !== 0) {
+      e.preventDefault();
+      list[(i + d + list.length) % list.length]?.focus();
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      list[e.key === "Home" ? 0 : list.length - 1]?.focus();
+    }
+  });
+}
 
 // ---- 画面の大きさ・表示方法 ----
 
-const sizeInput = $<HTMLInputElement>("size");
-function applySize(): void {
-  const size = parseSize(sizeInput.value);
-  if (size) game.updateSettings({ windowWidth: size.width, windowHeight: size.height });
-  sizeInput.value = `${game.settings.windowWidth}×${game.settings.windowHeight}`;
+// 画面の大きさ：候補から選ぶ。「その他」を選ぶと、幅と高さを数字で入れる
+const sizeSelect = $<HTMLSelectElement>("size");
+const sizeWidth = $<HTMLInputElement>("size-width");
+const sizeHeight = $<HTMLInputElement>("size-height");
+sizeWidth.min = String(LIMITS.minWindowWidth);
+sizeWidth.max = String(LIMITS.maxWindowWidth);
+sizeHeight.min = String(LIMITS.minWindowHeight);
+sizeHeight.max = String(LIMITS.maxWindowHeight);
+let sizeCustomChosen = false;
+function renderSize(): void {
+  const s = game.settings;
+  const value = `${s.windowWidth}x${s.windowHeight}`;
+  const preset = [...sizeSelect.options].some((o) => o.value === value);
+  const custom = sizeCustomChosen || !preset;
+  sizeSelect.value = custom ? "custom" : value;
+  $("size-custom").hidden = !custom;
+  if (document.activeElement !== sizeWidth) sizeWidth.value = String(s.windowWidth);
+  if (document.activeElement !== sizeHeight) sizeHeight.value = String(s.windowHeight);
 }
-sizeInput.addEventListener("change", applySize);
-sizeInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") applySize();
+sizeSelect.addEventListener("change", () => {
+  sizeCustomChosen = sizeSelect.value === "custom";
+  if (sizeCustomChosen) {
+    renderSize();
+    sizeWidth.focus();
+    return;
+  }
+  const [width, height] = sizeSelect.value.split("x").map(Number);
+  game.updateSettings({ windowWidth: width, windowHeight: height });
 });
+for (const input of [sizeWidth, sizeHeight]) {
+  // 入れ終えたら（欄を離れる・Enter）合わせる。範囲の外は丸める
+  input.addEventListener("change", () => {
+    const size = parseSize(`${sizeWidth.value}x${sizeHeight.value}`);
+    if (size) game.updateSettings({ windowWidth: size.width, windowHeight: size.height });
+    sizeWidth.value = String(game.settings.windowWidth);
+    sizeHeight.value = String(game.settings.windowHeight);
+  });
+}
 $<HTMLSelectElement>("stretch").addEventListener("change", (e) =>
   game.updateSettings({ mediaStretch: (e.target as HTMLSelectElement).value as Settings["mediaStretch"] }),
 );
@@ -503,16 +661,16 @@ $("popin").addEventListener("click", () => broadcast.close());
 
 const settingsForm = $<HTMLFormElement>("settings-form");
 function fillSettingsForm(): void {
-  const s = game.settings;
-  const f = settingsForm.elements as HTMLFormControlsCollection & Record<string, HTMLInputElement & HTMLSelectElement>;
-  f["displayCommentPattern"].value = s.displayCommentPattern;
-  f["highlightUsers"].value = s.highlightUsers;
-  f["bottomGridOpacity"].value = String(s.bottomGridOpacity);
-  $("opacity-value").textContent = s.bottomGridOpacity.toFixed(2);
-  f["showTimeOnLyricsGrid"].checked = s.showTimeOnLyricsGrid;
-  f["singlePlayTextBoxFontSize"].value = String(s.singlePlayTextBoxFontSize);
-  f["separateMedia"].checked = s.separateMedia;
-  for (const k of COLOR_KEYS) f[k].value = s[k];
+  const s = game.settings as unknown as Record<string, unknown>;
+  // 名前の付いた欄は、同じ名前の設定の値を入れる
+  for (const el of settingsForm.elements) {
+    const input = el as HTMLInputElement;
+    if (!input.name || !(input.name in s)) continue;
+    const v = s[input.name];
+    if (input.type === "checkbox") input.checked = Boolean(v);
+    else input.value = String(v);
+  }
+  $("opacity-value").textContent = game.settings.bottomGridOpacity.toFixed(2);
 }
 
 // 設定のタブ（矢印キーでも切り替える）
@@ -564,28 +722,58 @@ const fontPickers = (
 settingsForm.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
   if (!t.name) return; // 名前のない欄（画面の大きさなど）は個別に扱う
+  // 選択肢は、数字なら数として、そうでなければ文字のまま（紙吹雪の量など）
   const v: unknown =
-    t.type === "checkbox" ? t.checked : t.type === "range" || t.tagName === "SELECT" ? Number(t.value) : t.value;
+    t.type === "checkbox"
+      ? t.checked
+      : t.type === "range" || (t.tagName === "SELECT" && /^\d+(\.\d+)?$/.test(t.value))
+        ? Number(t.value)
+        : t.value;
   game.updateSettings({ [t.name]: v } as Partial<Settings>);
   if (t.name === "bottomGridOpacity") $("opacity-value").textContent = Number(t.value).toFixed(2);
 });
+$("help").addEventListener("click", () => window.open("./help.html", "_blank", "noopener"));
 $("settings").addEventListener("click", () => {
   fillSettingsForm();
+  sizeCustomChosen = false;
+  renderSize();
   $<HTMLDialogElement>("settings-dialog").showModal();
 });
 
 // ---- ダイアログ：採点結果 ----
 
 let selectedUser: User | null = null;
+// 表は別ウィンドウに移ることがある（そのあいだは document から探せない）ので、先に取っておく
+const resultsCaption = $("results-caption");
+const rankBody = $("rank-body");
+const resultBody = $("result-body");
 function renderResults(): void {
-  const body = $("rank-body");
-  body.replaceChildren(
-    ...game.rankedUsers.map((u) => {
+  const count = game.songResults.length;
+  const parts = [game.lyricTitle || "（曲名なし）", `${count} 人`];
+  if (game.difficulty) parts.push(`難易度 ${stars(game.difficulty.level)}`);
+  if (game.songBest) parts.push(`この曲の最高点 ${game.songBest.score}点（${game.songBest.name}）`);
+  resultsCaption.textContent = count === 0 ? "まだ採点結果はありません" : parts.join("・");
+  rankBody.replaceChildren(
+    ...game.songResults.map((u) => {
       const tr = document.createElement("tr");
-      for (const v of [u.rank ?? "", u.score, u.name, u.previousRank ?? "", u.totalScore]) {
+      for (const v of [u.rank ?? "", u.score, u.name, u.previousRank ?? "", u.totalScore, u.record?.bestBefore ?? ""]) {
         const td = document.createElement("td");
         td.textContent = String(v);
         tr.append(td);
+      }
+      // 1〜3 位のカップと、前回順位と比べた上がり下がり
+      const cup = cupSvg(u.rank);
+      if (cup) tr.cells[0].prepend(cup);
+      const change = rankChangeElement(u.rank, u.previousRank);
+      if (change) tr.cells[3].append(" ", change);
+      // 記録の更新（自己ベスト・この曲の最高点）
+      const r = u.record;
+      if (r?.newSongBest || r?.newBest) {
+        const b = document.createElement("span");
+        b.className = `rec-badge ${r.newSongBest ? "rec-song" : "rec-self"}`;
+        b.textContent = r.newSongBest ? "最高点" : "更新";
+        b.title = r.newSongBest ? "この曲の最高点を更新しました" : "自己ベストを更新しました";
+        tr.cells[5].append(" ", b);
       }
       tr.tabIndex = 0;
       tr.classList.toggle("selected", u === selectedUser);
@@ -596,8 +784,7 @@ function renderResults(): void {
       return tr;
     }),
   );
-  const detail = $("result-body");
-  detail.replaceChildren(
+  resultBody.replaceChildren(
     ...(selectedUser?.scoringResults ?? []).map((r) => {
       const tr = document.createElement("tr");
       for (const v of [r.commentNo ?? "", r.rating === Rating.None ? "" : r.rating, r.text ?? ""]) {
@@ -611,13 +798,14 @@ function renderResults(): void {
   );
 }
 game.on("ranking", () => {
-  if ($<HTMLDialogElement>("results-dialog").open) {
+  if ($<HTMLDialogElement>("results-dialog").open || resultsWindow.isOpen) {
+    if (selectedUser && !game.songResults.includes(selectedUser)) selectedUser = null;
     renderResults();
     renderPublish();
   }
 });
 $("results").addEventListener("click", () => {
-  selectedUser = null;
+  if (!resultsWindow.isOpen) selectedUser = null;
   renderResults();
   renderPublish();
   if (!published) {
@@ -626,6 +814,54 @@ $("results").addEventListener("click", () => {
   }
   $<HTMLDialogElement>("results-dialog").showModal();
 });
+
+// 順位と判定の表を別ウィンドウに出す（Web 版で追加。配信ソフトでそのウィンドウを映せる）
+const resultsWindow = new ResultsWindow($("results-content"), $("results-home"), (open) => {
+  $("results-away").hidden = !open;
+  $("results-home").hidden = open;
+  const b = $("results-popout");
+  b.setAttribute("aria-pressed", String(open));
+  b.lastChild!.textContent = open ? "別ウィンドウを閉じる" : "別ウィンドウで表示";
+});
+$("results-popout").addEventListener("click", async () => {
+  if (resultsWindow.isOpen) {
+    resultsWindow.close();
+    return;
+  }
+  try {
+    await resultsWindow.open();
+  } catch (e) {
+    publishMessage(e instanceof Error ? e.message : String(e), true);
+  }
+});
+$("results-return").addEventListener("click", () => resultsWindow.close());
+
+// ---- 記録のクリア（Web 版で追加） ----
+
+const confirmDialog = $<HTMLDialogElement>("confirm-dialog");
+/** 確かめる。「はい」なら true */
+function confirmAction(title: string, message: string, ok: string): Promise<boolean> {
+  $("confirm-title").textContent = title;
+  $("confirm-message").textContent = message;
+  $("confirm-ok").textContent = ok;
+  confirmDialog.returnValue = "";
+  confirmDialog.showModal();
+  return new Promise((resolve) => {
+    confirmDialog.addEventListener("close", () => resolve(confirmDialog.returnValue === "ok"), { once: true });
+  });
+}
+async function clearRecords(): Promise<void> {
+  if (game.playing || !game.hasRecords) return;
+  const ok = await confirmAction(
+    "記録をクリアしますか？",
+    "全員の前回順位と、通しの合計点数を消します。今の曲の点数と順位は残ります。次の曲からは、前回順位も合計点数もなしで数え直します。消した記録は元に戻せません。",
+    "クリア",
+  );
+  if (!ok) return;
+  game.clearRecords();
+  game.setStatus("記録をクリアしました。次の曲から数え直します");
+}
+$("clear-records").addEventListener("click", () => void clearRecords());
 // ---- 採点結果の公開（Web 版で追加） ----
 
 let published: { id: string; url: string } | null = null;
@@ -647,17 +883,14 @@ game.on("state", () => {
   if (game.playing) playedAt = new Date();
 });
 
-/** デモの採点結果か（公開できない。代わりに参加者向けのページの見本を出す） */
+/** デモの採点結果か（サーバーには送らず、このブラウザの中だけで公開したことにする） */
 const isDemoResult = () => game.lyrics?.source.label === DEMO_LABEL;
-const DEMO_NOTE = "デモの採点結果は公開できません。参加者が見るページの見本を、このブラウザの中だけで開けます。";
+const DEMO_NOTE = "デモの採点結果は、サーバーには送らず、このブラウザの中だけで公開の流れを試せます（ログインは要りません）。参加者が見るページ・QR コードも、ふだんと同じように出ます。";
 
 function renderPublish(): void {
-  const canPublish = !game.playing && game.rankedUsers.length > 0;
-  const demo = isDemoResult();
-  $("publish-results").hidden = demo;
-  $("demo-preview").hidden = !demo;
-  $<HTMLButtonElement>("demo-preview").disabled = !canPublish;
+  const canPublish = !game.playing && game.songResults.length > 0;
   $<HTMLButtonElement>("publish-results").disabled = !canPublish || !!published;
+  $<HTMLButtonElement>("clear-records").disabled = game.playing || !game.hasRecords;
   $("publish-url").hidden = !published;
   const link = $<HTMLAnchorElement>("publish-link");
   link.href = published?.url ?? "";
@@ -677,7 +910,7 @@ function resultsData() {
   return {
     title: game.lyricTitle,
     playedAt: playedAt.toISOString(),
-    ranking: game.rankedUsers.map((u) => ({
+    ranking: game.songResults.map((u) => ({
       rank: u.rank,
       name: u.name,
       score: u.score,
@@ -697,6 +930,11 @@ function resultsData() {
 }
 
 async function publishResults(): Promise<void> {
+  if (isDemoResult()) {
+    publishDemo();
+    renderPublish();
+    return;
+  }
   if (!loggedIn) {
     publishMessage("採点結果を公開するには、ニコニコにログインしてください", true);
     return;
@@ -722,6 +960,18 @@ async function publishResults(): Promise<void> {
 
 async function unpublishResults(): Promise<void> {
   if (!published) return;
+  if (published.id === DEMO_ID) {
+    try {
+      localStorage.removeItem(DEMO_RESULTS_KEY);
+    } catch {
+      // 保存できないブラウザでは、もともと置いていない
+    }
+    published = null;
+    screen.setResultsQr(null);
+    publishMessage("デモの採点結果の公開をやめました");
+    renderPublish();
+    return;
+  }
   const res = await fetch(`/play/api/results/${published.id}`, { method: "DELETE" }).catch(() => null);
   if (res?.ok) {
     published = null;
@@ -735,22 +985,130 @@ async function unpublishResults(): Promise<void> {
 }
 
 $("publish-results").addEventListener("click", () => void publishResults());
-$("demo-preview").addEventListener("click", () => {
-  // サーバーには送らず、このブラウザに置いて、結果のページ（/play/r/demo）で読む
+const DEMO_ID = "demo";
+/** デモの公開。サーバーには送らず、このブラウザに置いて、結果のページ（/play/r/demo）で読む */
+function publishDemo(): void {
   const now = new Date();
   const preview = { ...resultsData(), createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + 30 * 86400000).toISOString() };
   try {
     localStorage.setItem(DEMO_RESULTS_KEY, JSON.stringify(preview));
   } catch {
-    publishMessage("見本を開けませんでした（ブラウザに保存できません）", true);
+    publishMessage("デモの採点結果を公開できませんでした（ブラウザに保存できません）", true);
     return;
   }
-  window.open(DEMO_RESULTS_PATH, "_blank");
+  published = { id: DEMO_ID, url: new URL(DEMO_RESULTS_PATH, location.origin).href };
+  publishMessage("デモの採点結果を、このブラウザの中だけで公開しました。ふだんはこの URL を参加者に知らせます");
+}
+
+// ---- 演出：紙吹雪と効果音（Web 版で追加） ----
+
+const sounds = new SoundBoard(typeof indexedDB === "undefined" ? null : indexedDbStore());
+void sounds.init().then(renderSoundList);
+// ブラウザは、クリックなどの操作のあとでないと音を出させない。最初の操作で音を出せるようにしておく
+for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => sounds.unlock(), { once: true, capture: true });
+
+type EffectId = "confetti" | SoundId;
+const EFFECT_KEYS: Record<string, EffectId> = { "1": "confetti", "2": "cheer", "3": "applause", "4": "drumroll", "5": "fanfare" };
+function runEffect(id: EffectId): void {
+  if (id === "confetti") screen.celebrate();
+  else void sounds.play(id).catch((e) => game.setStatus(`効果音を鳴らせませんでした: ${e instanceof Error ? e.message : e}`));
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>("#effects-bar [data-effect]")) {
+  b.addEventListener("click", () => runEffect(b.dataset.effect as EffectId));
+}
+$("effects-stop").addEventListener("click", () => sounds.stopAll());
+const effectVolume = $<HTMLInputElement>("effect-volume");
+effectVolume.addEventListener("input", () => game.updateSettings({ effectVolume: Number(effectVolume.value) / 100 }));
+$("effects-settings").addEventListener("click", () => {
+  $("settings").click();
+  selectSettingsTab($<HTMLButtonElement>("tab-effects"));
 });
+
+/** 数字キーで演出を出す。文字を打っている欄・ダイアログでは効かない（押し間違えを防ぐ） */
+function effectShortcut(e: KeyboardEvent): void {
+  if (!game.settings.effectShortcuts || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const id = EFFECT_KEYS[e.key];
+  if (!id) return;
+  const t = e.target as HTMLElement | null;
+  if (t?.closest("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+  e.preventDefault();
+  runEffect(id);
+}
+document.addEventListener("keydown", effectShortcut);
+
+// ランキングの自動の演出：出し始めにドラムロール、1 位でファンファーレと紙吹雪
+let firstPlaceCelebrated = false;
+game.on("rankingStart", () => {
+  firstPlaceCelebrated = false;
+  if (game.settings.autoDrumroll && game.rankingQueueLength > 0) runEffect("drumroll");
+});
+game.on("reveal", () => {
+  const u = game.lastRevealed;
+  if (firstPlaceCelebrated || !u || game.displayRank(u) !== 1) return;
+  firstPlaceCelebrated = true;
+  if (game.settings.autoFanfare) {
+    sounds.stop("drumroll");
+    runEffect("fanfare");
+  }
+  if (game.settings.autoConfetti) runEffect("confetti");
+});
+
+/** 設定の「演出」タブの、効果音ごとの行（試聴・差し替え・元に戻す） */
+function renderSoundList(): void {
+  const list = $("sound-list");
+  list.replaceChildren(
+    ...SOUND_IDS.map((id) => {
+      const row = document.createElement("div");
+      row.className = "sound-row";
+      const name = document.createElement("span");
+      name.className = "sound-name";
+      name.textContent = SOUND_LABELS[id];
+      const state = document.createElement("span");
+      state.className = "sound-state";
+      const custom = sounds.customName(id);
+      state.textContent = custom ?? "合成した音";
+      if (custom) state.title = custom;
+      const play = document.createElement("button");
+      play.type = "button";
+      play.textContent = "試聴";
+      play.addEventListener("click", () => runEffect(id));
+      const choose = document.createElement("button");
+      choose.type = "button";
+      choose.textContent = "ファイルを選ぶ";
+      choose.addEventListener("click", () => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = "audio/*";
+        input.addEventListener("change", async () => {
+          const file = input.files?.[0];
+          if (!file) return;
+          try {
+            await sounds.setCustom(id, file);
+            game.setStatus(`「${SOUND_LABELS[id]}」を「${file.name}」に差し替えました`);
+          } catch {
+            game.setStatus(`「${file.name}」は、このブラウザで鳴らせない音声ファイルです`);
+          }
+          renderSoundList();
+        });
+        input.click();
+      });
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.textContent = "元に戻す";
+      reset.disabled = !custom;
+      reset.addEventListener("click", async () => {
+        await sounds.clearCustom(id);
+        renderSoundList();
+      });
+      row.append(name, state, play, choose, reset);
+      return row;
+    }),
+  );
+}
 
 // ---- デモ（Web 版で追加） ----
 
-let demo: { run: DemoRun; speedBefore: number; openResults: boolean } | null = null;
+let demo: { run: DemoRun; speedBefore: number } | null = null;
 const demoDialog = $<HTMLDialogElement>("demo-dialog");
 $("demo").addEventListener("click", () => {
   $<HTMLButtonElement>("demo-start").disabled = game.playing;
@@ -761,11 +1119,10 @@ $("demo-start").addEventListener("click", () => {
   void startDemo(
     Number($<HTMLSelectElement>("demo-count").value),
     Number($<HTMLSelectElement>("demo-speed").value),
-    $<HTMLInputElement>("demo-open-results").checked,
   );
 });
 
-async function startDemo(count: number, speed: number, openResults: boolean): Promise<void> {
+async function startDemo(count: number, speed: number): Promise<void> {
   if (game.playing) return;
   await openSource(sourceFromFiles(demoFiles(), DEMO_LABEL));
   if (!isDemoResult()) return;
@@ -782,7 +1139,7 @@ async function startDemo(count: number, speed: number, openResults: boolean): Pr
   }
   const run = new DemoRun(game, count);
   run.start();
-  demo = { run, speedBefore: player.speed, openResults };
+  demo = { run, speedBefore: player.speed };
   setSpeed(speed);
   game.play();
   screen.root.focus();
@@ -798,18 +1155,11 @@ setInterval(() => {
 game.on("state", () => {
   if (!demo || game.playing) return;
   // 終了した（自動でも、手で押しても）
-  const { speedBefore, openResults } = demo;
+  // 採点結果は自動では開かない（ふだんの曲と同じ。配信に映るものは配信者が選んで出す）
+  const { speedBefore } = demo;
   demo = null;
   setSpeed(speedBefore);
   game.setStatus("デモが終わりました。「採点結果」で、ふだんと同じ結果の画面を見られます");
-  if (!openResults) return;
-  const wait = setInterval(() => {
-    if (game.playing) clearInterval(wait);
-    else if (!game.rankingInProgress) {
-      clearInterval(wait);
-      if (!document.querySelector("dialog[open]")) $("results").click();
-    }
-  }, 200);
 });
 $("show-qr").addEventListener("click", () => {
   if (!published) return;
@@ -830,7 +1180,7 @@ $("copy-publish-url").addEventListener("click", async () => {
 });
 
 $("copy-results").addEventListener("click", async () => {
-  const text = game.rankedUsers.map((u) => `${u.rank ?? ""}\t${u.score}\t${u.name}\t${u.id}\r\n`).join("");
+  const text = game.songResults.map((u) => `${u.rank ?? ""}\t${u.score}\t${u.name}\t${u.id}\r\n`).join("");
   try {
     await navigator.clipboard.writeText(text);
     game.setStatus("採点結果をコピーしました");
@@ -891,8 +1241,8 @@ function renderButtons(): void {
   $("conn-text").textContent = connected ? `接続中: ${connectedProgram}` : connecting ? "接続しています…" : "未接続";
   set("open", !game.playing);
   set("open-files", !game.playing);
-  set("play", game.canPlay && player.hasAudio);
-  set("stop", game.playing);
+  set("play", game.canPlay && player.hasAudio && !screen.countingDown);
+  set("stop", game.playing || screen.countingDown);
   set("show-lyrics", game.loaded);
   liveIdInput.disabled = connecting;
   for (const [id, kind] of [["popout", "popup"], ["pip", "pip"]] as const) {
@@ -906,16 +1256,20 @@ function renderSettings(): void {
   const s = game.settings;
   $("single-bar").hidden = !s.showSinglePlayBar;
   $("test-bar").hidden = !s.showTestBar;
-  $("toggle-single").setAttribute("aria-pressed", String(s.showSinglePlayBar));
-  $("toggle-test").setAttribute("aria-pressed", String(s.showTestBar));
+  $("toggle-single").setAttribute("aria-checked", String(s.showSinglePlayBar));
+  $("toggle-test").setAttribute("aria-checked", String(s.showTestBar));
   $("toggle-panel").setAttribute("aria-pressed", String(s.showControlPanel));
+  $("toggle-effects").setAttribute("aria-pressed", String(s.showEffectsBar));
+  $("toggle-setlist").setAttribute("aria-pressed", String(s.showSetlist));
+  $("setlist-panel").hidden = !s.showSetlist;
+  $("effects-bar").hidden = !s.showEffectsBar;
+  $("effects-bar").classList.toggle("shortcuts", s.effectShortcuts);
+  sounds.volume = s.effectVolume;
+  if (document.activeElement !== effectVolume) effectVolume.value = String(Math.round(s.effectVolume * 100));
   $("single-input").style.fontSize = `${s.singlePlayTextBoxFontSize}px`;
-  if (document.activeElement !== sizeInput) sizeInput.value = `${s.windowWidth}×${s.windowHeight}`;
+  renderSize();
   $<HTMLSelectElement>("stretch").value = s.mediaStretch;
   for (const p of fontPickers) p.render();
-  $("stage-note").textContent = s.showControlPanel
-    ? "操作パネルをこの画面に表示しているあいだは、配信用の画面に操作用のボタンを表示しません（ボタンが配信に映りません）"
-    : "配信用の画面にマウスを乗せると、操作用のボタン（文字の大きさなど）が表示されます。「操作パネル」を押すと、ボタンをこの画面の横に表示し、配信用の画面には表示しなくなります";
 }
 
 renderSettings();
@@ -923,4 +1277,98 @@ renderButtons();
 game.showVersionInformation();
 
 // 開発時の確認用
-if (import.meta.env.DEV) Object.assign(window, { __nt: { game, screen, broadcast, player } });
+// ---- 曲ごとの記録（Web 版で追加） ----
+
+const records: RecordStore | null = typeof indexedDB === "undefined" ? null : indexedDbRecords();
+/** テストの入力（生主・User 1〜5）のユーザー ID。記録しない */
+const isInjectedUser = (id: string) => /^[0-5]$/.test(id);
+
+/** 読み込んだ曲のキーを決め、この曲の記録（最高点）を読む */
+async function refreshSongRecord(): Promise<void> {
+  const lyrics = game.lyrics;
+  if (!lyrics) return;
+  const key = await songKey(lyrics).catch(() => null);
+  if (game.lyrics !== lyrics) return;
+  const rec = key && records && !isDemoResult() ? await records.get(key).catch(() => null) : null;
+  game.setSongRecord(key, rec?.best ? { name: rec.best.name, score: rec.best.score, plays: rec.plays } : null);
+}
+
+/** 曲のランキングを出すときに、今回の点数を記録する（番組に接続して遊んだときだけ） */
+let recordedResults: unknown[] | null = null;
+async function recordPlay(force = false): Promise<void> {
+  const key = game.songKey;
+  if (!records || !key || !game.settings.recordScores || isDemoResult()) return;
+  if (!force && !(receiver && game.connected)) return;
+  // 同じ回を 2 度記録しない（songResults は曲を流すたびに作り直す）
+  const snapshot = [...game.songResults];
+  if (recordedResults && recordedResults.length === snapshot.length && recordedResults.every((u, i) => u === snapshot[i])) return;
+  const results = snapshot.filter((u) => !isInjectedUser(u.id)).map((u) => ({ userId: u.id, name: u.name, score: u.score }));
+  if (results.length === 0) return;
+  recordedResults = snapshot;
+  try {
+    const before = await records.get(key);
+    const { record, outcomes } = applyPlay(before, { key, title: game.lyricTitle }, results, new Date().toISOString());
+    await records.put(record);
+    game.setRecordOutcomes(outcomes);
+    game.setSongRecord(key, record.best ? { name: record.best.name, score: record.best.score, plays: record.plays } : null);
+  } catch (e) {
+    game.setStatus(`点数を記録できませんでした（${e instanceof Error ? e.message : String(e)}）`);
+  }
+}
+game.on("rankingStart", () => {
+  if (game.rankingKind === "song") void recordPlay();
+});
+game.on("state", () => {
+  if (game.playing) recordedResults = null;
+});
+
+async function renderRecordsSummary(): Promise<void> {
+  const all = records ? await records.all().catch(() => []) : [];
+  const people = new Set(all.flatMap((r) => Object.keys(r.players))).size;
+  $("records-summary").textContent = all.length === 0 ? "記録はまだありません" : `${all.length} 曲・${people} 人の記録があります`;
+  $<HTMLButtonElement>("records-export").disabled = all.length === 0;
+  $<HTMLButtonElement>("records-clear").disabled = all.length === 0;
+}
+$("tab-records").addEventListener("click", () => void renderRecordsSummary());
+$("records-export").addEventListener("click", async () => {
+  if (!records) return;
+  const now = new Date();
+  const data = exportRecords(await records.all(), now.toISOString());
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+  a.download = `namatyping-records-${now.toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+});
+$("records-import").addEventListener("click", () => $<HTMLInputElement>("records-import-input").click());
+$<HTMLInputElement>("records-import-input").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || !records) return;
+  try {
+    const songs = parseRecordsFile(await file.text());
+    for (const song of songs) await records.put(mergeRecords(await records.get(song.key), song));
+    game.setStatus(`${songs.length} 曲の記録を読み込みました`);
+    $("records-summary").textContent = `${songs.length} 曲の記録を読み込みました`;
+    await refreshSongRecord();
+    setTimeout(() => void renderRecordsSummary(), 1500);
+  } catch (err) {
+    $("records-summary").textContent = `読み込めませんでした：${err instanceof Error ? err.message : String(err)}`;
+  }
+});
+$("records-clear").addEventListener("click", async () => {
+  if (!records) return;
+  const ok = await confirmAction(
+    "曲ごとの記録をすべて消しますか？",
+    "すべての曲の、参加者の自己ベスト・この曲の最高点・最近の点数を消します。消した記録は元に戻せません。念のため、先に「書き出す」で控えを取っておくこともできます。",
+    "すべて消す",
+  );
+  if (!ok) return;
+  await records.clear();
+  await refreshSongRecord();
+  await renderRecordsSummary();
+  game.setStatus("曲ごとの記録を消しました");
+});
+
+if (import.meta.env.DEV) Object.assign(window, { __nt: { game, screen, broadcast, player, recordPlay } });

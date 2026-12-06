@@ -10,34 +10,38 @@
   </head>
   <body>
     <header class="bar" id="toolbar">
-      <div class="brand"><i data-icon="keyboard"></i>ニコ生タイピング</div>
+      <div class="brand"><i data-icon="keyboard"></i><span class="brand-text">ニコ生タイピング</span></div>
+      <!-- 配信の準備：番組への接続（接続の状態もここに出す） -->
       <div class="group">
         <label for="live-id" class="visually-hidden">番組</label>
         <input id="live-id" placeholder="番組 ID か URL" title="番組：lv から始まる番組 ID か、番組ページの URL を入れます（ch・co で始まるチャンネル・コミュニティも使えます）" autocomplete="off" spellcheck="false" />
         <button id="connect" type="button" class="primary"><i data-icon="link"></i>接続</button>
         <button id="disconnect" type="button" hidden><i data-icon="unlink"></i>切断</button>
+        <span id="conn-state"><span class="dot"></span><span id="conn-text">未接続</span><span id="comment-rate" title="コメントの勢い：この 1 分間に受け取ったコメントの数です。番組のコメントが届いているかの目安になります" hidden></span></span>
       </div>
       <span class="sep"></span>
+      <!-- 配信に映す画面の出し方 -->
       <div class="group">
         <button id="popout" type="button" title="配信用の画面を別のウィンドウに表示します。配信ソフトでそのウィンドウをキャプチャしてください"><i data-icon="popout"></i>配信用ウィンドウ</button>
         <button id="pip" type="button" title="配信用の画面を、常に最前面に表示されるウィンドウ（ピクチャー イン ピクチャー）に表示します"><i data-icon="pip"></i>最前面</button>
+        <button id="toggle-panel" type="button" aria-pressed="false" title="操作パネル：配信用の画面にマウスを乗せると出る操作用のボタン（文字の大きさなど）を、この画面の横に表示します。表示しているあいだは、配信用の画面にボタンを出さないので、ボタンが配信に映りません"><i data-icon="panel"></i>操作パネル</button>
       </div>
-      <span class="sep"></span>
-      <div class="group">
-        <button id="toggle-single" type="button" aria-pressed="false" title="一人プレイ：自分で打った言葉をコメントの代わりに採点する入力欄を出します（ニコニコには送りません）"><i data-icon="user"></i>一人プレイ</button>
-        <button id="toggle-test" type="button" class="icon-only" aria-pressed="false" title="テスト：動作確認用のバーを出します。コメントを手で入れて、採点を試せます（ニコニコには送りません）" aria-label="テスト（動作確認用のバー）"><i data-icon="flask"></i></button>
-        <button id="demo" type="button" class="icon-only" aria-label="デモ" title="デモ：デモ用の曲と、自動で打つダミーの参加者で、歌詞の表示からランキング・採点結果までを試せます（ニコニコには接続しません）"><i data-icon="demo"></i></button>
-        <button id="toggle-panel" type="button" aria-pressed="false" title="操作パネル：操作用のボタンを、配信用の画面の上ではなく、この画面の横に表示します。ボタンが配信に映りません"><i data-icon="panel"></i>操作パネル</button>
-      </div>
-      <span class="sep"></span>
-      <div class="group">
-        <button id="results" type="button"><i data-icon="trophy"></i>採点結果</button>
-        <button id="gen-repl" type="button" class="icon-only" title="置換ファイル生成：歌詞ファイル（.lrc）から置換ファイル（.repl.txt）を作ります" aria-label="置換ファイル生成"><i data-icon="file"></i></button>
+      <!-- たまに使うもの・アプリ全体のこと（右端） -->
+      <div class="group end">
+        <button id="tools" type="button" popovertarget="tools-menu" aria-haspopup="menu" aria-expanded="false" title="ツール：一人プレイ・テスト・デモ・置換ファイル生成"><i data-icon="tools"></i>ツール<i data-icon="chevronDown"></i></button>
+        <div id="tools-menu" class="menu" popover role="menu" aria-label="ツール">
+          <button id="toggle-single" type="button" role="menuitemcheckbox" aria-checked="false" aria-describedby="d-single"><i data-icon="user"></i><span class="menu-text">一人プレイ<small id="d-single">自分で打って採点する入力欄を出す</small></span><i data-icon="check" class="menu-check"></i></button>
+          <button id="toggle-test" type="button" role="menuitemcheckbox" aria-checked="false" aria-describedby="d-test"><i data-icon="flask"></i><span class="menu-text">テスト<small id="d-test">コメントを手で入れて動作を確かめるバーを出す</small></span><i data-icon="check" class="menu-check"></i></button>
+          <button id="demo" type="button" role="menuitem" aria-describedby="d-demo"><i data-icon="demo"></i><span class="menu-text">デモ…<small id="d-demo">ダミーの参加者で、ランキングや採点結果まで試す</small></span></button>
+          <hr />
+          <button id="gen-repl" type="button" role="menuitem" aria-describedby="d-repl"><i data-icon="file"></i><span class="menu-text">置換ファイル生成…<small id="d-repl">歌詞ファイル（.lrc）から置換ファイルを作る</small></span></button>
+        </div>
         <button id="settings" type="button" class="icon-only" title="設定：画面の大きさ、フォント、画像・動画の表示方法など" aria-label="設定"><i data-icon="settings"></i></button>
+        <button id="help" type="button" class="icon-only" title="ヘルプ：使い方・Windows 版との違い・バージョン履歴・ライセンスを、別のタブで開きます" aria-label="ヘルプ"><i data-icon="help"></i></button>
       </div>
       <div class="group account">
         <span id="account-status"></span>
-        <button id="login" type="button" hidden><i data-icon="login"></i>ニコニコにログイン</button>
+        <button id="login" type="button" hidden aria-label="ニコニコにログイン"><i data-icon="login"></i><span><span class="lbl">ニコニコに</span>ログイン</span></button>
         <button id="logout" type="button" hidden class="icon-only" title="ログアウト：ニコニコからログアウトします" aria-label="ログアウト"><i data-icon="logout"></i></button>
       </div>
     </header>
@@ -66,32 +70,52 @@
     </div>
 
     <main id="stage">
+      <aside id="setlist-panel" class="side-panel" aria-label="セットリスト" hidden></aside>
       <div id="screen-column">
         <div id="screen-home"></div>
         <div id="popped">
           <p>配信用の画面は別のウィンドウに表示しています。<br />配信ソフトでは、そのウィンドウをキャプチャしてください。</p>
           <button id="popin" type="button">このウィンドウに戻す</button>
+          <p id="broadcast-warning" class="warning" role="alert" hidden>配信用ウィンドウが隠れているか、最小化されています。ブラウザが描画を止めるので、配信に映らないことがあります。配信用ウィンドウを見える場所に出してください。</p>
         </div>
-        <p id="stage-note"></p>
       </div>
       <aside id="control-panel" aria-label="画面の操作" hidden></aside>
     </main>
 
-    <footer class="bar" id="controls">
-      <div class="group">
-        <button id="open" type="button" title="曲のフォルダを開きます"><i data-icon="folder"></i>曲のフォルダを開く</button>
-        <button id="open-files" type="button" title="曲のファイル（XML または LRC と、置換ファイル・音声・動画・画像）をまとめて選びます"><i data-icon="files"></i>ファイルを選択</button>
+    <div class="bar" id="effects-bar" hidden>
+      <span class="bar-label">演出</span>
+      <button type="button" data-effect="confetti" title="紙吹雪：配信用の画面に紙吹雪を降らせます"><i data-icon="sparkles"></i>紙吹雪<kbd>1</kbd></button>
+      <button type="button" data-effect="cheer">歓声<kbd>2</kbd></button>
+      <button type="button" data-effect="applause">拍手<kbd>3</kbd></button>
+      <button type="button" data-effect="drumroll">ドラムロール<kbd>4</kbd></button>
+      <button type="button" data-effect="fanfare">ファンファーレ<kbd>5</kbd></button>
+      <button id="effects-stop" type="button">音を止める</button>
+      <label class="group" title="効果音の音量"><i data-icon="volume"></i><span class="visually-hidden">効果音の音量</span><input id="effect-volume" type="range" min="0" max="100" /></label>
+      <button id="effects-settings" type="button" class="icon-only" aria-label="演出の設定" title="演出の設定：自動の演出、紙吹雪の量、数字キー、効果音の差し替え"><i data-icon="settings"></i></button>
+    </div>
+
+    <!-- 曲ごとの操作。左から、曲を用意する → 流す → 結果を見せる、の順 -->
+    <footer id="controls">
+      <div class="bar">
+        <div class="group">
+          <button id="open" type="button" title="曲のフォルダを開きます" aria-label="曲のフォルダを開く"><i data-icon="folder"></i><span class="lbl">曲のフォルダを開く</span></button>
+          <button id="open-files" type="button" title="曲のファイル（XML または LRC と、置換ファイル・音声・動画・画像）をまとめて選びます" aria-label="ファイルを選択"><i data-icon="files"></i><span class="lbl">ファイルを選択</span></button>
+          <button id="toggle-setlist" type="button" aria-pressed="false" title="セットリスト：何曲か続けて遊ぶときに、曲を並べておき、順に読み込みます。通しのランキング（合計点数）もここから出します" aria-label="セットリスト"><i data-icon="listMusic"></i><span class="lbl">セットリスト</span></button>
+        </div>
+        <span class="sep"></span>
+        <div class="group">
+          <button id="play" type="button" class="primary big"><i data-icon="play"></i>開始</button>
+          <button id="stop" type="button" class="big" title="曲を止めて、ランキングを表示します"><i data-icon="stop"></i>終了してランキング</button>
+          <span id="time">00:00 / 00:00</span>
+          <label class="group" title="音量"><i data-icon="volume"></i><span class="visually-hidden">音量</span><input id="volume" type="range" min="0" max="100" /></label>
+        </div>
+        <span class="sep"></span>
+        <div class="group">
+          <button id="results" type="button" title="採点結果：順位と判定の一覧。参加者への公開・QR コード・別ウィンドウもここから"><i data-icon="trophy"></i>採点結果</button>
+          <button id="toggle-effects" type="button" aria-pressed="false" title="演出：紙吹雪や、歓声・拍手などの効果音のボタンを出します"><i data-icon="sparkles"></i>演出</button>
+        </div>
       </div>
-      <span class="sep"></span>
-      <div class="group">
-        <button id="play" type="button" class="primary big"><i data-icon="play"></i>開始</button>
-        <button id="stop" type="button" class="big" title="曲を止めて、ランキングを表示します"><i data-icon="stop"></i>終了してランキング</button>
-      </div>
-      <span id="time">00:00 / 00:00</span>
-      <label class="group" title="音量"><i data-icon="volume"></i><span class="visually-hidden">音量</span><input id="volume" type="range" min="0" max="100" /></label>
-      <span id="status" role="status"></span>
-      <a class="help-link" href="./help.html" target="_blank"><i data-icon="help"></i>Windows 版との違い</a>
-      <span id="conn-state"><span class="dot"></span><span id="conn-text">未接続</span></span>
+      <p id="status" role="status"></p>
     </footer>
 
     <input id="folder-input" type="file" webkitdirectory hidden />
@@ -114,6 +138,8 @@
           <button type="button" role="tab" id="tab-comments" aria-controls="panel-comments" aria-selected="true">コメント</button>
           <button type="button" role="tab" id="tab-screen" aria-controls="panel-screen" aria-selected="false" tabindex="-1">画面</button>
           <button type="button" role="tab" id="tab-text" aria-controls="panel-text" aria-selected="false" tabindex="-1">文字</button>
+          <button type="button" role="tab" id="tab-effects" aria-controls="panel-effects" aria-selected="false" tabindex="-1">演出</button>
+          <button type="button" role="tab" id="tab-records" aria-controls="panel-records" aria-selected="false" tabindex="-1">記録</button>
         </div>
         <div class="tab-panels">
           <div class="tab-panel" role="tabpanel" id="panel-comments" aria-labelledby="tab-comments">
@@ -131,12 +157,17 @@
           <div class="tab-panel" role="tabpanel" id="panel-screen" aria-labelledby="tab-screen" hidden>
             <div class="field row">
               <label for="size">画面の大きさ（幅×高さ）:</label>
-              <input id="size" list="size-presets" size="9" autocomplete="off" />
-              <datalist id="size-presets">
-                <option value="800×450"></option>
-                <option value="1280×720"></option>
-                <option value="640×480"></option>
-              </datalist>
+              <select id="size">
+                <option value="800x450">800×450</option>
+                <option value="1280x720">1280×720</option>
+                <option value="640x480">640×480</option>
+                <option value="custom">その他（数字で指定）</option>
+              </select>
+              <span id="size-custom" class="size-custom" hidden>
+                <input id="size-width" type="number" inputmode="numeric" aria-label="幅" />
+                ×
+                <input id="size-height" type="number" inputmode="numeric" aria-label="高さ" />
+              </span>
             </div>
             <label class="field row">画像・動画の表示方法:
               <select id="stretch">
@@ -150,6 +181,15 @@
               <span id="opacity-value"></span>
             </label>
             <label class="field row"><input name="showTimeOnLyricsGrid" type="checkbox" /> 再生時間を、歌詞表示領域にも表示する</label>
+            <label class="field row">開始前のカウントダウン:
+              <select name="countdownSeconds">
+                <option value="0">しない</option>
+                <option value="3">3 秒</option>
+                <option value="5">5 秒</option>
+              </select>
+            </label>
+            <label class="field row"><input name="showParticipantCount" type="checkbox" /> プレイ中に、参加人数を表示する</label>
+            <label class="field row"><input name="showLiveTop" type="checkbox" /> プレイ中に、上位 3 人を表示する</label>
           </div>
           <div class="tab-panel" role="tabpanel" id="panel-text" aria-labelledby="tab-text" hidden>
             <div class="text-table" role="group" aria-label="文字のフォントと色">
@@ -165,6 +205,44 @@
               <button id="reset-colors" type="button">色を元に戻す</button>
               <small>配信用ウィンドウにも同じフォント・色で表示します。</small>
             </div>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-effects" aria-labelledby="tab-effects" hidden>
+            <fieldset class="field group-box">
+              <legend>ランキングの演出（自動）</legend>
+              <label class="field row"><input name="autoDrumroll" type="checkbox" /> ランキングを出す前に、ドラムロールを鳴らす</label>
+              <label class="field row"><input name="autoFanfare" type="checkbox" /> 1 位を出したら、ファンファーレを鳴らす</label>
+              <label class="field row"><input name="autoConfetti" type="checkbox" /> 1 位を出したら、紙吹雪を降らせる</label>
+            </fieldset>
+            <label class="field row">紙吹雪の量:
+              <select name="confettiAmount">
+                <option value="low">控えめ（画面の上のほうだけ）</option>
+                <option value="normal">ふつう（画面全体）</option>
+              </select>
+            </label>
+            <label class="field row"><input name="effectShortcuts" type="checkbox" /> 数字キー（1〜5）で演出を出す</label>
+            <small class="field">数字キーは、文字を入力する欄やダイアログを使っているあいだは効きません。押し間違えが心配なら、オフのままにしてください。</small>
+            <div class="field">
+              <div>効果音:</div>
+              <div id="sound-list" class="sound-list"></div>
+              <small>手持ちの音声ファイル（MP3・WAV など）に差し替えられます。差し替えた音は、このブラウザに覚えておきます。効果音はこのページから鳴ります。配信に乗せるには、配信ソフトでブラウザの音を取り込んでください。</small>
+            </div>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-records" aria-labelledby="tab-records" hidden>
+            <label class="field row"><input name="recordScores" type="checkbox" /> 曲ごとに、参加者の点数を記録する</label>
+            <small class="field">番組に接続して遊んだ曲を、歌詞の中身で見分けて記録します（ファイル名が違っても、歌詞が同じなら同じ曲）。参加者はユーザー ID で見分けます。記録はこのブラウザの中だけに置き、サーバーには送りません。デモやテストのコメントは記録しません。</small>
+            <label class="field row"><input name="showSongInfo" type="checkbox" /> 曲を読み込んだら、曲名・難易度・この曲の最高点を画面に出す</label>
+            <label class="field row"><input name="showRecordBadges" type="checkbox" /> ランキングに「自己ベスト」「最高点」の印を付ける</label>
+            <fieldset class="field group-box">
+              <legend>記録の管理</legend>
+              <p id="records-summary" class="field">記録はまだありません</p>
+              <div class="field row">
+                <button id="records-export" type="button"><i data-icon="download"></i>書き出す</button>
+                <button id="records-import" type="button"><i data-icon="upload"></i>読み込む</button>
+                <button id="records-clear" type="button" class="danger-text"><i data-icon="trash"></i>すべて消す</button>
+              </div>
+              <small>ブラウザを変えるときや、念のための控えに、記録をファイルに書き出せます。読み込むと、今の記録と合わせます（自己ベストと最高点は高いほうを残します）。</small>
+              <input id="records-import-input" type="file" accept=".json,application/json" hidden />
+            </fieldset>
           </div>
         </div>
         <div class="buttons"><button value="close">閉じる</button></div>
@@ -201,8 +279,7 @@
             <option value="8">8 倍速（約 3 秒）</option>
           </select>
         </label>
-        <label class="field row"><input id="demo-open-results" type="checkbox" checked /> ランキングを出し終えたら、採点結果を開く</label>
-        <small class="field">読み込んでいる曲は、デモの曲に置き換わります。デモの採点結果は公開できませんが、参加者向けのページの見本を見られます。</small>
+        <small class="field">読み込んでいる曲は、デモの曲に置き換わります。デモの採点結果の「参加者に公開」は、サーバーには送らず、このブラウザの中だけで試せます。</small>
         <div class="buttons">
           <button id="demo-start" type="button" class="primary"><i data-icon="play"></i>デモを始める</button>
           <button value="close">閉じる</button>
@@ -212,21 +289,32 @@
 
     <dialog id="results-dialog" class="wide">
       <form method="dialog">
-        <h2>採点結果</h2>
-        <div class="results">
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>順位</th><th>点数</th><th>名前</th><th>前回順位</th><th>合計点数</th></tr></thead>
-              <tbody id="rank-body"></tbody>
-            </table>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>No</th><th></th><th></th></tr></thead>
-              <tbody id="result-body"></tbody>
-            </table>
+        <div class="dialog-head">
+          <h2>採点結果</h2>
+          <button id="results-popout" type="button" aria-pressed="false" title="別ウィンドウ：順位と判定の表を別のウィンドウに出します。配信ソフトでそのウィンドウを映せます"><i data-icon="popout"></i>別ウィンドウで表示</button>
+        </div>
+        <div id="results-home">
+          <div id="results-content" class="results-content">
+            <p id="results-caption" class="results-caption"></p>
+            <div class="results">
+              <div class="table-wrap">
+                <table class="rank-table">
+                  <colgroup><col class="c-rank"><col class="c-score"><col><col class="c-prev"><col class="c-total"><col class="c-best"></colgroup>
+                  <thead><tr><th>順位</th><th>点数</th><th>名前</th><th>前回順位</th><th>合計点数</th><th title="この曲の、今回より前の自己ベスト">自己ベスト</th></tr></thead>
+                  <tbody id="rank-body"></tbody>
+                </table>
+              </div>
+              <div class="table-wrap">
+                <table class="result-table">
+                  <colgroup><col class="c-no"><col class="c-rating"><col></colgroup>
+                  <thead><tr><th>No</th><th>判定</th><th>打った言葉</th></tr></thead>
+                  <tbody id="result-body"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
+        <p id="results-away" class="results-away" hidden>順位と判定の表を、別ウィンドウに表示しています。<button id="results-return" type="button">このダイアログに戻す</button></p>
         <div class="publish">
           <button id="publish-results" type="button" class="primary"><i data-icon="share"></i>参加者に公開</button>
           <span id="publish-url" hidden>
@@ -235,12 +323,23 @@
             <button id="show-qr" type="button" aria-pressed="false" title="QR コード：採点結果の URL を、配信用の画面の右下に QR コードで表示します。参加者がスマホで読み取れます"><i data-icon="qr"></i>配信画面に QR コード</button>
             <button id="unpublish-results" type="button">公開をやめる</button>
           </span>
-          <button id="demo-preview" type="button" hidden><i data-icon="popout"></i>参加者向けのページの見本</button>
           <small id="publish-note">採点結果のページを作り、参加者が URL や QR コードで見られるようにします。名前・得点・判定の履歴を公開し、ユーザー ID と打った言葉は公開しません。30 日で消えます。</small>
         </div>
         <div class="buttons">
+          <button id="clear-records" type="button" class="start" title="記録をクリア：前回順位と、通しの合計点数を消します"><i data-icon="trash"></i>記録をクリア</button>
           <button id="copy-results" type="button"><i data-icon="copy"></i>コピー</button>
           <button value="close">閉じる</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm-dialog">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-message" class="dialog-lead"></p>
+        <div class="buttons">
+          <button value="cancel" autofocus>キャンセル</button>
+          <button id="confirm-ok" value="ok" class="danger"></button>
         </div>
       </form>
     </dialog>

@@ -26,7 +26,7 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 
 ### Windows 版との違い
 
-利用者向けの説明は `play/help.html`（<https://namatyping.pronama.jp/play/help.html>）にまとめています。
+利用者向けの説明（使い方・Windows 版との違い・バージョン履歴・ライセンス）は `play/help.html`（<https://namatyping.pronama.jp/play/help>）にタブで分けてまとめています。バージョンを上げたら、ヘルプの「バージョン履歴」と `src/core/game.ts` の `APP_VERSION` を合わせて直します。
 
 | 項目 | Windows 版 | Web 版 |
 |---|---|---|
@@ -66,6 +66,15 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 | `src/icons.ts` | アイコン | Fugue Icons の代わり |
 | `src/balloon.ts` | ボタンの説明の吹き出し（title の代わり） | （Web 版で追加） |
 | `src/demo.ts` | デモ（デモの曲を作り、ダミーの参加者が打つ） | （Web 版で追加） |
+| `src/rankBadge.ts` | 1〜3 位のカップと、前回順位と比べた上がり下がり | （Web 版で追加） |
+| `src/confetti.ts` | 紙吹雪 | （Web 版で追加） |
+| `src/sounds.ts` | 効果音（合成・差し替え・再生） | （Web 版で追加） |
+| `src/setlist.ts` | セットリストと通しのランキングの欄 | （Web 版で追加） |
+| `src/resultsWindow.ts` | 採点結果の表を別ウィンドウに出す | （Web 版で追加） |
+| `src/core/songInfo.ts` | 曲を見分けるキー（歌詞の SHA-256）と難易度 | （Web 版で追加） |
+| `src/records.ts` | 曲ごとの点数の記録（自己ベスト・最高点）と書き出し・読み込み | （Web 版で追加） |
+| `src/db.ts` | ブラウザの中の保存場所（IndexedDB。効果音の差し替えと記録） | （Web 版で追加） |
+| `src/help.ts` | ヘルプ（`play/help.html`）のタブ | （Web 版で追加） |
 | `src/qr.ts` | 採点結果の URL の QR コード（qrcode-generator を使う） | （Web 版で追加） |
 | `src/fontPicker.ts`・`src/fontNames.ts` | フォントの選択。フォントファイルの name テーブルから日本語の名前を読む | （Web 版で追加） |
 | `src/results.ts`・`worker/results.ts` | 採点結果の公開ページと、その保存（KV、30 日で消える） | （Web 版で追加） |
@@ -116,6 +125,10 @@ npm test
 | `test/controlPanel.test.ts` | 操作パネル |
 | `test/screen.test.ts` | 配信用の画面・アイコン・フォントの指定 |
 | `test/balloon.test.ts` | ボタンの説明の吹き出し |
+| `test/rankBadge.test.ts` | カップと順位の上がり下がり |
+| `test/effects.test.ts` | 紙吹雪と効果音 |
+| `test/setlist.test.ts` | セットリストの並び |
+| `test/settings.test.ts` | 設定の保存と読み込み |
 | `test/demo.test.ts` | デモの曲の読み込みと、ダミーの参加者でランキングまで進むこと |
 | `test/player.test.ts` | 画面を別のウィンドウへ移すときに、再生位置を保つこと |
 | `test/files.test.ts` | 曲のファイルの読み込み元（再読み込みで編集後の内容を読む） |

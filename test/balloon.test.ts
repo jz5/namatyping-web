@@ -3,7 +3,7 @@
  * ボタンの説明の吹き出し（src/balloon.ts）
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { installBalloons, placeBalloon, splitTip } from "../src/balloon";
+import { bandBeside, installBalloons, placeBalloon, splitTip } from "../src/balloon";
 
 describe("説明の分け方", () => {
   it("全角コロンの前を見出しにする", () => {
@@ -31,6 +31,30 @@ describe("吹き出しの位置", () => {
     const p = placeBalloon({ left: 960, right: 990, top: 10, bottom: 40 }, size, view);
     expect(p.left).toBe(1000 - 200 - 8);
     expect(p.arrowX).toBe(975 - p.left);
+  });
+});
+
+describe("配信用の画面に重ねない", () => {
+  const view = { width: 1200, height: 800 };
+  const screen = { left: 100, top: 60, right: 900, bottom: 510 };
+
+  it("画面の右の操作パネルのボタンは、画面より右に収める", () => {
+    const target = { left: 920, right: 1000, top: 100, bottom: 130 };
+    const band = bandBeside(target, screen, view)!;
+    expect(band).toEqual({ left: 908, right: 1192 });
+    const p = placeBalloon(target, { width: 260, height: 60 }, view, band);
+    expect(p.left).toBeGreaterThanOrEqual(908);
+    expect(p.left + 260).toBeLessThanOrEqual(1192);
+    // 三角はボタンを指す
+    expect(p.left + p.arrowX).toBe(960);
+  });
+  it("画面の左の欄のボタンは、画面より左に収める", () => {
+    const band = bandBeside({ left: 10, right: 80, top: 100, bottom: 130 }, screen, view);
+    expect(band).toEqual({ left: 8, right: 92 });
+  });
+  it("画面の上や下のボタン（ヘッダーなど）や、画面がないときは狭めない", () => {
+    expect(bandBeside({ left: 400, right: 440, top: 10, bottom: 40 }, screen, view)).toBeNull();
+    expect(bandBeside({ left: 920, right: 1000, top: 100, bottom: 130 }, null, view)).toBeNull();
   });
 });
 

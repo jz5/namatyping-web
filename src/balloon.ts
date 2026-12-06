@@ -7,6 +7,8 @@
  * 「置換ファイル生成：歌詞ファイルから…」のように全角コロンがあれば、前を見出し・後ろを説明として出す。
  *
  * 配信用の画面（#screen-home の中）は、配信用ウィンドウへ移ると吹き出しを出せないので、title のままにする。
+ * 配信用の画面がこのページにあるときは、吹き出しを画面に重ねない（配信に映ってしまうため）。
+ * 横の欄（操作パネル・セットリスト）のボタンでは、画面の横の空いているところに、幅を詰めて出す。
  */
 
 const SHOW_DELAY_MS = 250;
@@ -24,14 +26,36 @@ export function splitTip(tip: string): BalloonText {
   return i > 0 ? { heading: tip.slice(0, i), body: tip.slice(i + 1) } : { heading: "", body: tip };
 }
 
-/** 吹き出しの位置。下に入らなければ上に出す。左右は画面の中に収める */
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+/** 横の範囲（left〜right の間に吹き出しを収める） */
+export interface Band {
+  left: number;
+  right: number;
+}
+
+/**
+ * 重ねたくない領域（配信用の画面）の横にあるボタンなら、そちら側の空いている横の範囲。
+ * ボタンが領域の上や下にあるとき（ヘッダーなど）は null（横の範囲は狭めない）
+ */
+export function bandBeside(target: Rect, avoid: Rect | null, viewport: { width: number }): Band | null {
+  if (!avoid) return null;
+  if (target.left >= avoid.right) return { left: avoid.right + MARGIN, right: viewport.width - MARGIN };
+  if (target.right <= avoid.left) return { left: MARGIN, right: avoid.left - MARGIN };
+  return null;
+}
+
+/** 吹き出しの位置。下に入らなければ上に出す。左右は画面（band があればその範囲）の中に収める */
 export function placeBalloon(
-  target: { left: number; top: number; right: number; bottom: number },
+  target: Rect,
   size: { width: number; height: number },
   viewport: { width: number; height: number },
+  band: Band | null = null,
 ): { left: number; top: number; above: boolean; arrowX: number } {
+  const lo = band?.left ?? MARGIN;
+  const hi = band?.right ?? viewport.width - MARGIN;
   const center = (target.left + target.right) / 2;
-  const left = Math.min(Math.max(center - size.width / 2, MARGIN), Math.max(MARGIN, viewport.width - size.width - MARGIN));
+  const left = Math.min(Math.max(center - size.width / 2, lo), Math.max(lo, hi - size.width));
   const below = target.bottom + MARGIN;
   const above = below + size.height > viewport.height - MARGIN && target.top - MARGIN - size.height >= MARGIN;
   return { left, top: above ? target.top - MARGIN - size.height : below, above, arrowX: center - left };
@@ -75,19 +99,42 @@ export function installBalloons(doc: Document = document): void {
     heading.hidden = text.heading === "";
     body.textContent = text.body;
     // モーダルのダイアログの中は、ダイアログの中に置かないと隠れてしまう
-    const host = el.closest("dialog[open]") ?? doc.body;
+    // ポップオーバー（メニュー）の中も同じ
+    const host = el.closest("dialog[open], [popover]:popover-open") ?? doc.body;
     if (balloon.parentElement !== host) host.append(balloon);
-    balloon.hidden = false;
     const view = doc.defaultView!;
-    const pos = placeBalloon(
-      el.getBoundingClientRect(),
-      { width: balloon.offsetWidth, height: balloon.offsetHeight },
-      { width: view.innerWidth, height: view.innerHeight },
-    );
+    const rect = el.getBoundingClientRect();
+    const viewport = { width: view.innerWidth, height: view.innerHeight };
+    // 配信用の画面がこのページにあれば、その横の空いているところに収まる幅にする
+    // メニューの項目では、メニューの左横に出す（下に出すと、次の項目を隠してしまう）
+    const menu = el.closest<HTMLElement>('[role="menu"]');
+    if (menu) {
+      const m = menu.getBoundingClientRect();
+      balloon.style.maxWidth = `${Math.min(300, Math.max(120, m.left - 2 * MARGIN))}px`;
+      balloon.hidden = false;
+      balloon.style.left = `${Math.max(MARGIN, m.left - MARGIN - balloon.offsetWidth)}px`;
+      balloon.style.top = `${Math.min(rect.top, viewport.height - MARGIN - balloon.offsetHeight)}px`;
+      balloon.classList.remove("above");
+      balloon.classList.add("beside");
+      return;
+    }
+    balloon.classList.remove("beside");
+    const band = bandBeside(rect, screenRect(), viewport);
+    balloon.style.maxWidth = band ? `${Math.min(300, Math.max(120, band.right - band.left))}px` : "";
+    balloon.hidden = false;
+    const pos = placeBalloon(rect, { width: balloon.offsetWidth, height: balloon.offsetHeight }, viewport, band);
     balloon.style.left = `${pos.left}px`;
     balloon.style.top = `${pos.top}px`;
     balloon.style.setProperty("--arrow-x", `${pos.arrowX}px`);
     balloon.classList.toggle("above", pos.above);
+  }
+
+  /** このページにある配信用の画面の位置（別ウィンドウに出しているときや、隠れているときは null） */
+  function screenRect(): Rect | null {
+    const screen = doc.querySelector<HTMLElement>("#screen-home .nt-screen");
+    if (!screen) return null;
+    const r = screen.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
   }
 
   function hide(): void {

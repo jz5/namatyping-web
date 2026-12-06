@@ -47,6 +47,34 @@ function loaded(win: Window, timeoutMs = 10000): Promise<void> {
   });
 }
 
+/**
+ * このサイトの空のページ（screen.html）を別ウィンドウで開き、このページのスタイルを入れて返す。
+ * 採点結果の別ウィンドウにも使う。
+ */
+export async function openStyledPopup(name: string, width: number, height: number, title: string): Promise<Window> {
+  const win = window.open(SCREEN_PAGE, name, `popup,width=${width},height=${height}`);
+  if (!win) throw new Error("ウィンドウを開けませんでした。ポップアップのブロックを解除してください");
+  try {
+    await loaded(win);
+  } catch (e) {
+    win.close();
+    throw e;
+  }
+  prepare(win, title);
+  return win;
+}
+
+/** 別ウィンドウにこのページのスタイルを入れ、中身を空にする */
+function prepare(win: Window, title: string): void {
+  const doc = win.document;
+  doc.documentElement.lang = "ja";
+  // screen.html の favicon などは残し、スタイルを足す
+  doc.head.replaceChildren(...doc.head.querySelectorAll('meta, link[rel~="icon"]'), ...copyStyles());
+  // head を入れ替えたあとで付ける（先に付けると <title> ごと消え、ウィンドウの名前が about:blank や URL になる）
+  doc.title = title;
+  doc.body.replaceChildren();
+}
+
 export class BroadcastWindow {
   private win: Window | null = null;
   private kind: BroadcastKind = "popup";
@@ -83,27 +111,15 @@ export class BroadcastWindow {
     let win: Window | null;
     if (kind === "pip") {
       win = await window.documentPictureInPicture!.requestWindow({ width, height });
+      prepare(win, title || "ニコ生タイピング");
     } else {
       // 空のウィンドウ（about:blank）ではなく、このサイトのページを開く。アドレス欄に about:blank と出ないように
-      win = window.open(SCREEN_PAGE, "namatyping-screen", `popup,width=${width},height=${height}`);
-      if (!win) throw new Error("ウィンドウを開けませんでした。ポップアップのブロックを解除してください");
-      try {
-        await loaded(win);
-      } catch (e) {
-        win.close();
-        throw e;
-      }
+      win = await openStyledPopup("namatyping-screen", width, height, title || "ニコ生タイピング");
     }
     this.win = win;
     this.kind = kind;
 
     const doc = win.document;
-    doc.documentElement.lang = "ja";
-    // screen.html の favicon などは残し、スタイルを足す
-    doc.head.replaceChildren(...doc.head.querySelectorAll('meta, link[rel~="icon"]'), ...copyStyles());
-    // head を入れ替えたあとで付ける（先に付けると <title> ごと消え、ウィンドウの名前が about:blank や URL になる）
-    doc.title = title || "ニコ生タイピング";
-    doc.body.replaceChildren();
     Object.assign(doc.body.style, { margin: "0", background: "#000", overflow: "hidden" });
     const container = doc.createElement("div");
     container.className = "nt-broadcast";

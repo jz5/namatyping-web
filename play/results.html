@@ -12,7 +12,7 @@
   <body>
     <main>
       <p class="app">ニコ生タイピング</p>
-      <p id="demo-banner" class="demo-banner" hidden>デモの見本です。このページはこのブラウザの中だけで表示していて、公開されていません。</p>
+      <p id="demo-banner" class="demo-banner" hidden>デモの採点結果です。このページはこのブラウザの中だけで表示していて、ほかの人には公開されていません。</p>
       <h1 id="title">採点結果</h1>
       <p id="meta" class="meta"></p>
       <p id="message" role="status"></p>
@@ -20,6 +20,11 @@
       <section id="ranking-section" hidden>
         <h2>ランキング</h2>
         <p class="hint">名前を選ぶと、その人の判定の履歴を表示します。</p>
+        <div class="search">
+          <label for="name-search">名前で探す</label>
+          <input id="name-search" type="search" autocomplete="off" placeholder="自分の名前" />
+          <span id="search-count" class="meta" role="status"></span>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -33,6 +38,7 @@
       <section id="detail-section" hidden>
         <h2 id="detail-title"></h2>
         <p id="detail-summary" class="meta"></p>
+        <p><a id="share-x" class="share-x" target="_blank" rel="noopener">X にポスト</a></p>
         <p class="hint">打った言葉は載せていません（並べると歌詞になるため）。歌詞の何行目・何語目か、その行が流れた時間から、どこで間違えたか振り返ってください。</p>
         <div class="table-wrap">
           <table>
