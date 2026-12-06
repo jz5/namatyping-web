@@ -28,4 +28,31 @@ describe("文字の色", () => {
     expect(s.titleFontFamily).toBe("");
     expect(s.lyricSungColor).toBe("#ffa500");
   });
+
+  it("壊れた数値や範囲外の設定は安全な範囲に丸める", () => {
+    localStorage.setItem(
+      "namatyping.settings",
+      JSON.stringify({
+        recentLyricLineCount: 0,
+        lyricFontSize: 999,
+        messageFontSize: -5,
+        volume: 3,
+        bottomGridOpacity: -0.5,
+        windowWidth: 100,
+        windowHeight: 99999,
+        singlePlayTextBoxFontSize: 13,
+        mediaStretch: "broken",
+      }),
+    );
+    const s = loadSettings();
+    expect(s.recentLyricLineCount).toBe(1);
+    expect(s.lyricFontSize).toBe(34);
+    expect(s.messageFontSize).toBe(11);
+    expect(s.volume).toBe(1);
+    expect(s.bottomGridOpacity).toBe(0);
+    expect(s.windowWidth).toBe(640);
+    expect(s.windowHeight).toBe(2160);
+    expect(s.singlePlayTextBoxFontSize).toBe(DEFAULT_SETTINGS.singlePlayTextBoxFontSize);
+    expect(s.mediaStretch).toBe(DEFAULT_SETTINGS.mediaStretch);
+  });
 });
