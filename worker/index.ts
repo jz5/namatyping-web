@@ -47,13 +47,21 @@ export default {
 
     // 採点結果の公開
     // デモの見本のページ。結果はブラウザの中にあり、サーバーには読みに来ない（src/demo.ts）
-    if (route === "GET /play/r/demo") return results.page(request, env);
-    const resultsMatch = /^\/play\/(?:api\/results|r)\/([^/]+)$/.exec(url.pathname);
-    if (resultsMatch && !results.RESULT_ID.test(resultsMatch[1])) return text(404, "Not Found");
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/play/r/demo") return results.page(request, env);
+    const pageMatch = /^\/play\/r\/([^/]+)$/.exec(url.pathname);
+    if (pageMatch) {
+      if (!results.RESULT_ID.test(pageMatch[1])) return text(404, "Not Found");
+      if (request.method === "GET" || request.method === "HEAD") return results.page(request, env, pageMatch[1]);
+      return text(405, "Method Not Allowed");
+    }
     if (route === "POST /play/api/results") return results.publish(request, env);
-    if (resultsMatch && url.pathname.startsWith("/play/r/") && request.method === "GET") return results.page(request, env, resultsMatch[1]);
-    if (resultsMatch && request.method === "GET") return results.get(resultsMatch[1], env);
-    if (resultsMatch && request.method === "DELETE") return results.remove(request, resultsMatch[1], env);
+    const apiResultsMatch = /^\/play\/api\/results\/([^/]+)$/.exec(url.pathname);
+    if (apiResultsMatch) {
+      if (!results.RESULT_ID.test(apiResultsMatch[1])) return text(404, "Not Found");
+      if (request.method === "GET") return results.get(apiResultsMatch[1], env);
+      if (request.method === "DELETE") return results.remove(request, apiResultsMatch[1], env);
+      return text(405, "Method Not Allowed");
+    }
 
     if (RELAY_ROUTES.has(route) && fromOtherSite(request, url)) return text(403, "forbidden origin");
 
@@ -65,6 +73,7 @@ export default {
       case "GET /play/login":
         return login(env);
       case "POST /play/logout":
+        if (request.headers.get("Origin") !== url.origin) return text(403, "forbidden origin");
         return logout();
       case "GET /play/api/me":
         return me(request, env);
@@ -109,7 +118,12 @@ async function program(id: string): Promise<Response> {
   if (!props) return text(502, "embedded-data not found");
 
   // HTMLRewriter の getAttribute は実体参照をデコードしないので自前で戻す
-  const data = JSON.parse(decodeEntities(props));
+  let data: { program?: { nicoliveProgramId?: string; title?: string; status?: string; supplier?: { programProviderId?: unknown } } };
+  try {
+    data = JSON.parse(decodeEntities(props));
+  } catch {
+    return text(502, "invalid embedded-data");
+  }
   return Response.json(
     {
       programId: data.program?.nicoliveProgramId,
@@ -189,8 +203,10 @@ function text(status: number, body: string): Response {
 
 function decodeEntities(s: string): string {
   return s.replace(/&(quot|amp|lt|gt|#39|#x27|#(\d+)|#x([0-9a-f]+));/gi, (m, name: string, dec?: string, hex?: string) => {
-    if (dec) return String.fromCodePoint(Number(dec));
-    if (hex) return String.fromCodePoint(parseInt(hex, 16));
+    if (dec || hex) {
+      const cp = dec ? Number(dec) : parseInt(hex!, 16);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    }
     return ({ quot: '"', amp: "&", lt: "<", gt: ">", "#39": "'", "#x27": "'" } as Record<string, string>)[name.toLowerCase()] ?? m;
   });
 }

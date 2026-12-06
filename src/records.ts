@@ -133,7 +133,18 @@ export function parseRecordsFile(text: string): SongRecord[] {
   if (data?.app !== "namatyping-web" || data.kind !== "records" || !Array.isArray(data.songs)) {
     throw new Error("ニコ生タイピング Web 版の記録のファイルではありません");
   }
-  return data.songs.filter((s) => typeof s?.key === "string" && typeof s.players === "object" && s.players !== null);
+  return data.songs.filter((s) => {
+    if (typeof s?.key !== "string" || typeof s.players !== "object" || s.players === null || Array.isArray(s.players)) return false;
+    return Object.values(s.players).every(
+      (p) =>
+        typeof p === "object" &&
+        p !== null &&
+        typeof p.best === "number" &&
+        typeof p.last === "number" &&
+        typeof p.plays === "number" &&
+        Array.isArray(p.history),
+    );
+  });
 }
 
 /** 読み込んだ記録を、今の記録に合わせる（自己ベスト・最高点は高いほう、回数は多いほう、名前と前回は新しいほう） */
@@ -158,8 +169,13 @@ export function mergeRecords(a: SongRecord | null, b: SongRecord): SongRecord {
       lastAt: newerP.lastAt,
       plays: Math.max(p.plays, q.plays),
       history: [...p.history, ...q.history]
-        .filter((h) => (seen.has(h.at + h.score) ? false : (seen.add(h.at + h.score), true)))
-        .sort((x, y) => (x.at < y.at ? 1 : -1))
+        .filter((h) => {
+          const k = `${h.at}\0${h.score}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        })
+        .sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0))
         .slice(0, HISTORY),
     };
   }

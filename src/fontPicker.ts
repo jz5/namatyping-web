@@ -242,6 +242,7 @@ export class FontPicker {
   private readonly id = `font-picker-${++pickerCount}`;
   private options: { el: HTMLElement; family: string }[] = [];
   private active = -1;
+  private hostDialog: HTMLDialogElement | null = null;
 
   constructor(
     private readonly catalog: FontCatalog,
@@ -329,6 +330,8 @@ export class FontPicker {
     this.search.focus();
     this.options[this.active]?.el.scrollIntoView?.({ block: "nearest" });
     document.addEventListener("pointerdown", this.onOutside, true);
+    this.hostDialog = this.root.closest("dialog");
+    this.hostDialog?.addEventListener("close", this.onDialogClose);
   }
 
   close(focusTrigger = true): void {
@@ -336,9 +339,13 @@ export class FontPicker {
     this.panel.hidden = true;
     this.trigger.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", this.onOutside, true);
+    this.hostDialog?.removeEventListener("close", this.onDialogClose);
+    this.hostDialog = null;
     if (openPicker === this) openPicker = null;
     if (focusTrigger) this.trigger.focus();
   }
+
+  private readonly onDialogClose = () => this.close(false);
 
   private readonly onOutside = (e: Event) => {
     if (!(e.target instanceof Node) || !this.root.contains(e.target)) this.close(false);
@@ -381,8 +388,9 @@ export class FontPicker {
         el.append(s);
       }
       if (family) n.style.fontFamily = s.style.fontFamily = cssFamily(family);
+      const idx = this.options.length;
       el.addEventListener("click", () => this.choose(family));
-      el.addEventListener("pointermove", () => this.setActive(this.options.findIndex((o) => o.el === el), false));
+      el.addEventListener("pointermove", () => this.setActive(idx, false));
       this.options.push({ el, family });
       items.push(el);
     };

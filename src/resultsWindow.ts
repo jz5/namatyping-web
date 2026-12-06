@@ -9,6 +9,7 @@ import { openStyledPopup } from "./broadcast";
 export class ResultsWindow {
   private win: Window | null = null;
   private timer: number | undefined;
+  private opening: Promise<void> | null = null;
 
   constructor(
     /** 移す中身（表） */
@@ -24,7 +25,16 @@ export class ResultsWindow {
     return this.win !== null && !this.win.closed;
   }
 
-  async open(): Promise<void> {
+  open(): Promise<void> {
+    if (this.opening) return this.opening;
+    const p = this.doOpen().finally(() => {
+      if (this.opening === p) this.opening = null;
+    });
+    this.opening = p;
+    return p;
+  }
+
+  private async doOpen(): Promise<void> {
     if (this.isOpen) {
       this.win!.focus();
       return;

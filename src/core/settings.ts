@@ -24,6 +24,8 @@ export interface Settings {
   singlePlayTextBoxFontSize: number;
   /** 画像・動画を右に分離し、代わりにグリーンバックを表示する */
   separateMedia: boolean;
+  /** 分離表示時のクロマキー背景色（#rrggbb。既定は緑 #00ff00。Web 版で追加） */
+  chromaColor: string;
   liveProgramId: string;
   showSinglePlayBar: boolean;
   showTestBar: boolean;
@@ -101,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showTimeOnLyricsGrid: true,
   singlePlayTextBoxFontSize: 12,
   separateMedia: false,
+  chromaColor: "#00ff00",
   liveProgramId: "",
   showSinglePlayBar: false,
   showTestBar: false,
@@ -173,9 +176,27 @@ export function loadSettings(): Settings {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
     const s = { ...DEFAULT_SETTINGS };
     for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
-      if (typeof saved[k] === typeof DEFAULT_SETTINGS[k]) (s as Record<string, unknown>)[k] = saved[k];
+      const v = saved[k];
+      if (typeof v !== typeof DEFAULT_SETTINGS[k]) continue;
+      if (typeof v === "number" && !Number.isFinite(v)) continue;
+      (s as Record<string, unknown>)[k] = v;
     }
+    const clampInt = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+    const minFont = LIMITS.minFontSizeExclusive + 1;
+    s.messageFontSize = clampInt(s.messageFontSize, minFont, LIMITS.maxFontSize);
+    s.lyricFontSize = clampInt(s.lyricFontSize, minFont, LIMITS.maxFontSize);
+    s.rankingFontSize = clampInt(s.rankingFontSize, minFont, LIMITS.maxFontSize);
+    s.recentLyricLineCount = clampInt(s.recentLyricLineCount, 1, LIMITS.maxRecentLyricLineCount);
+    s.windowWidth = clampInt(s.windowWidth, LIMITS.minWindowWidth, LIMITS.maxWindowWidth);
+    s.windowHeight = clampInt(s.windowHeight, LIMITS.minWindowHeight, LIMITS.maxWindowHeight);
+    s.bottomGridOpacity = clamp(s.bottomGridOpacity, 0, 1);
+    s.volume = clamp(s.volume, 0, 1);
+    s.effectVolume = clamp(s.effectVolume, 0, 1);
+    if (!SINGLE_PLAY_FONT_SIZES.includes(s.singlePlayTextBoxFontSize)) s.singlePlayTextBoxFontSize = DEFAULT_SETTINGS.singlePlayTextBoxFontSize;
+    if (s.mediaStretch !== "uniform" && s.mediaStretch !== "fill") s.mediaStretch = DEFAULT_SETTINGS.mediaStretch;
     for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
+    s.chromaColor = normalizeColor(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor;
     if (s.confettiAmount !== "low" && s.confettiAmount !== "normal") s.confettiAmount = DEFAULT_SETTINGS.confettiAmount;
     if (![0, 3, 5].includes(s.countdownSeconds)) s.countdownSeconds = DEFAULT_SETTINGS.countdownSeconds;
     if (![0, 3, 5, 10].includes(s.autoStopDelaySeconds)) s.autoStopDelaySeconds = DEFAULT_SETTINGS.autoStopDelaySeconds;

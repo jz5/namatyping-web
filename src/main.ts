@@ -13,9 +13,9 @@ import { SetlistPanel, type SetlistItem } from "./setlist";
 import { indexedDbStore, SOUND_IDS, SOUND_LABELS, SoundBoard, type SoundId } from "./sounds";
 import { DEMO_LABEL, DEMO_RESULTS_KEY, DEMO_RESULTS_PATH, demoFiles, DemoRun } from "./demo";
 import { ResultsWindow } from "./resultsWindow";
-import { DEMO_PROGRAM, indexedDbPlays, playFileName, playsFile, type PlayEntry, type PlayLog } from "./plays";
+import { DEMO_PROGRAM, indexedDbPlays, playFileName, playsFile, toTsv, type PlayEntry, type PlayLog } from "./plays";
 import { applyPlay, exportRecords, indexedDbRecords, mergeRecords, parseRecordsFile, type RecordStore } from "./records";
-import { songKey, stars } from "./core/songInfo";
+import { difficulty, songKey, stars } from "./core/songInfo";
 import { FontCatalog, FontPicker } from "./fontPicker";
 import { sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
 import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
@@ -45,21 +45,41 @@ player.volume = game.settings.volume;
 const stage = $("stage");
 const screenHome = $("screen-home");
 screen.mount(screenHome);
+let mountedDoc: Document | null = null;
+let resumeClick: { doc: Document; fn: () => void } | null = null;
+function onScreenVisibilityChange(): void {
+  renderBroadcastWarning();
+  void updateWakeLock();
+}
 /** 画面を移す。移した先で再生を再開できなければ、クリックで再開してもらう */
 function mountScreen(container: HTMLElement): void {
-  // 配信用ウィンドウを前にしているときも、数字キーで演出を出せるように
-  container.ownerDocument.addEventListener("keydown", effectShortcut);
-  // 配信用ウィンドウが隠れたら知らせる。スリープを防ぐ処理も、見えているウィンドウでやり直す
-  container.ownerDocument.addEventListener("visibilitychange", () => {
-    renderBroadcastWarning();
-    void updateWakeLock();
-  });
+  const doc = container.ownerDocument;
+  if (mountedDoc && mountedDoc !== document && mountedDoc !== doc) {
+    mountedDoc.removeEventListener("keydown", effectShortcut);
+    mountedDoc.removeEventListener("visibilitychange", onScreenVisibilityChange);
+  }
+  if (resumeClick) {
+    resumeClick.doc.removeEventListener("click", resumeClick.fn);
+    resumeClick = null;
+  }
+  mountedDoc = doc;
+  // 配信用ウィンドウを前にしているときも、数字キーで演出を出せるように（メイン画面には下で 1 度だけ登録済み）
+  if (doc !== document) {
+    doc.addEventListener("keydown", effectShortcut);
+    // 配信用ウィンドウが隠れたら知らせる。スリープを防ぐ処理も、見えているウィンドウでやり直す
+    doc.addEventListener("visibilitychange", onScreenVisibilityChange);
+  }
   void player
     .keepStateDuring(() => screen.mount(container))
     .then((ok) => {
-      if (ok) return;
+      if (ok || mountedDoc !== doc) return;
       game.setStatus("再生を再開できませんでした。配信用の画面をクリックすると再開します");
-      container.ownerDocument.addEventListener("click", () => void player.resume().catch(() => {}), { once: true });
+      const fn = () => {
+        resumeClick = null;
+        void player.resume().catch(() => {});
+      };
+      resumeClick = { doc, fn };
+      doc.addEventListener("click", fn, { once: true });
     });
 }
 const broadcast = new BroadcastWindow(screen, screenHome, mountScreen, (open) => {
@@ -341,8 +361,9 @@ $<HTMLInputElement>("files-input").addEventListener("change", async (e) => {
 });
 
 async function openSource(source: FileSource): Promise<void> {
-  if (game.playing) return;
+  if (game.playing || screen.countingDown) return;
   const candidates = await findCandidates(source);
+  if (game.playing || screen.countingDown) return;
   if (candidates.length === 0) {
     game.setStatus("XML または LRC ファイルがありません");
     return;
@@ -354,13 +375,17 @@ async function openSource(source: FileSource): Promise<void> {
 
 /** 今読み込んでいる曲（セットリストに足すため） */
 let loadedSong: { title: string; source: FileSource; file: string } | null = null;
+/** 読み込みが重なったときに古い結果を捨てるための連番 */
+let loadSeq = 0;
 
 async function loadSong(source: FileSource, name: string): Promise<boolean> {
-  if (game.playing) return false;
+  if (game.playing || screen.countingDown) return false;
+  const seq = ++loadSeq;
   const { lyrics, message } = await loadLyrics(source, name);
+  if (seq !== loadSeq || game.playing || screen.countingDown) return false;
   if (message) game.setStatus(message);
   if (!lyrics) return false;
-  if (!(await applyLyrics(lyrics))) return false;
+  if (!(await applyLyrics(lyrics, seq))) return false;
   loadedSong = { title: lyrics.title, source, file: name };
   setlist.loaded(source, name);
   game.setStatus(message || `読み込みました: ${lyrics.title}`);
@@ -369,11 +394,14 @@ async function loadSong(source: FileSource, name: string): Promise<boolean> {
 
 // ---- セットリストと通しのランキング（Web 版で追加） ----
 
+/** セットリストを最後に描いたときの状態（renderButtons で、変わったときだけ描き直す） */
+let lastSetlistKey = "";
 const setlist = new SetlistPanel(game, $("setlist-panel"), {
   load: (item) => void loadSong(item.source, item.file),
   loaded: () => (loadedSong ? { ...loadedSong, level: game.difficulty?.level } : null),
   clearRecords: () => void clearRecords(),
   finishAndNext: (next) => void finishAndNext(next),
+  isBusy: () => screen.countingDown,
 });
 
 /** 曲を終えて、ランキングは出さずに次の曲を読み込む（セットリスト。最後に通しのランキングだけ出すとき） */
@@ -391,9 +419,10 @@ async function finishAndNext(next: SetlistItem | null): Promise<void> {
   if (await loadSong(next.source, next.file)) game.setStatus(done + `次の曲「${next.title || next.file}」を読み込みました`);
 }
 
-async function applyLyrics(lyrics: Lyrics): Promise<boolean> {
+async function applyLyrics(lyrics: Lyrics, seq: number): Promise<boolean> {
   game.setStatus(`読み込んでいます: ${lyrics.title}`);
   const found = await findPlayableMedia(lyrics);
+  if (seq !== loadSeq || game.playing || screen.countingDown) return false;
   if ("error" in found) {
     // 再生できない曲は読み込まない（今の曲はそのまま）
     game.setStatus(found.error);
@@ -401,13 +430,15 @@ async function applyLyrics(lyrics: Lyrics): Promise<boolean> {
   }
   const { file: media, isVideo } = found;
   const image = lyrics.imageFile ? await lyrics.source.get(lyrics.imageFile) : null;
+  if (seq !== loadSeq || game.playing || screen.countingDown) return false;
   game.load(lyrics);
   void refreshSongRecord();
   screen.setImage(image);
   mediaName = media.name;
   mediaIsVideo = isVideo;
   player.load(media, mediaIsVideo);
-  player.speed = Number($<HTMLInputElement>("speed").value);
+  // 速度 0 の歌詞ファイルでは止まったままになるので、1 倍で始める
+  setSpeed(lyrics.speed > 0 ? lyrics.speed : 1);
   player.pause();
   player.seek(0);
   renderButtons();
@@ -509,6 +540,7 @@ document.addEventListener("dragleave", (e) => {
   if (e.relatedTarget === null) document.body.classList.remove("dragging");
 });
 document.addEventListener("drop", async (e) => {
+  if (!e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault();
   document.body.classList.remove("dragging");
   const items = [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === "file");
@@ -547,17 +579,20 @@ function readDirectoryEntry(dir: FileSystemDirectoryEntry): Promise<File[]> {
     const reader = dir.createReader();
     const all: FileSystemEntry[] = [];
     const next = () =>
-      reader.readEntries(async (batch) => {
-        if (batch.length > 0) {
-          all.push(...batch);
-          next();
-          return;
-        }
-        const files = await Promise.all(
-          all.filter((x) => x.isFile).map((x) => new Promise<File>((r, j) => (x as FileSystemFileEntry).file(r, j))),
-        );
-        resolve(files);
-      });
+      reader.readEntries(
+        async (batch) => {
+          if (batch.length > 0) {
+            all.push(...batch);
+            next();
+            return;
+          }
+          const files = await Promise.all(
+            all.filter((x) => x.isFile).map((x) => new Promise<File>((r, j) => (x as FileSystemFileEntry).file(r, j))),
+          ).catch(() => [] as File[]);
+          resolve(files);
+        },
+        () => resolve([]),
+      );
     next();
   });
 }
@@ -645,13 +680,15 @@ $<HTMLInputElement>("test-file-input").addEventListener("change", async (e) => {
   if (!file) return;
   // 1 行に「ユーザー ID,コメント」。ユーザー ID が 0 なら放送者
   for (const l of linesWithoutBlank((await readText(file)).text)) {
-    const words = l.split(",");
-    if (words.length < 2) continue;
+    const sep = l.indexOf(",");
+    if (sep < 0) continue;
+    const userId = l.slice(0, sep);
+    const content = l.slice(sep + 1);
     game.receiveComment({
       no: injectedNo--,
-      userId: words[0],
-      content: words[1],
-      source: words[0] === "0" ? ChatSource.Broadcaster : ChatSource.General,
+      userId,
+      content,
+      source: userId === "0" ? ChatSource.Broadcaster : ChatSource.General,
     });
   }
 });
@@ -803,6 +840,7 @@ function selectSettingsTab(tab: HTMLButtonElement, focus = false): void {
     t.tabIndex = on ? 0 : -1;
     $(t.getAttribute("aria-controls")!).hidden = !on;
   }
+  if (tab.id === "tab-records") void renderRecordsSummary();
   if (focus) tab.focus();
 }
 for (const t of settingsTabs) {
@@ -820,6 +858,14 @@ $("reset-colors").addEventListener("click", () => {
   game.updateSettings(Object.fromEntries(COLOR_KEYS.map((k) => [k, DEFAULT_SETTINGS[k]])) as Partial<Settings>);
   fillSettingsForm();
 });
+for (const b of document.querySelectorAll<HTMLButtonElement>(".chroma-preset")) {
+  b.addEventListener("click", () => {
+    const color = b.dataset.chroma;
+    if (!color) return;
+    game.updateSettings({ chromaColor: color });
+    $<HTMLInputElement>("chroma-color").value = color;
+  });
+}
 
 // フォントの選択（ログ・歌詞・ランキング・再生時間・曲名）
 const fontCatalog = new FontCatalog();
@@ -862,6 +908,8 @@ $("settings").addEventListener("click", () => {
   fillSettingsForm();
   sizeCustomChosen = false;
   renderSize();
+  renderDependentSettings();
+  if ($("tab-records").getAttribute("aria-selected") === "true") void renderRecordsSummary();
   $<HTMLDialogElement>("settings-dialog").showModal();
 });
 
@@ -902,9 +950,16 @@ function renderResults(): void {
       }
       tr.tabIndex = 0;
       tr.classList.toggle("selected", u === selectedUser);
-      tr.addEventListener("click", () => {
+      const select = () => {
         selectedUser = u;
         renderResults();
+      };
+      tr.addEventListener("click", select);
+      tr.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          select();
+        }
       });
       return tr;
     }),
@@ -1065,6 +1120,7 @@ async function publishResults(): Promise<void> {
     return;
   }
   const data = resultsData();
+  const playId = currentPlay?.id ?? null;
   $<HTMLButtonElement>("publish-results").disabled = true;
   try {
     const res = await fetch("/play/api/results", {
@@ -1076,9 +1132,15 @@ async function publishResults(): Promise<void> {
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; url?: string; error?: string };
     if (!res.ok || !body.id || !body.url) throw new Error(body.error ?? `公開できませんでした（${res.status}）`);
+    if (game.playing || (currentPlay?.id ?? null) !== playId) {
+      // 送っている間に次の曲を始めた。公開はできているので、URL だけ知らせる（この曲の表示には出さない）
+      game.setStatus(`前の曲「${data.title}」の採点結果を公開しました: ${body.url}`);
+      return;
+    }
     published = { id: body.id, url: body.url };
     publishMessage("採点結果を公開しました。この URL を参加者に知らせてください（30 日で消えます）");
   } catch (e) {
+    if (game.playing || (currentPlay?.id ?? null) !== playId) return;
     publishMessage(e instanceof Error ? e.message : String(e), true);
   } finally {
     renderPublish();
@@ -1292,7 +1354,7 @@ $("copy-publish-url").addEventListener("click", async () => {
 });
 
 $("copy-results").addEventListener("click", async () => {
-  const text = game.songResults.map((u) => `${u.rank ?? ""}\t${u.score}\t${u.name}\t${u.id}\r\n`).join("");
+  const text = toTsv(game.songResults.map((u) => [u.rank, u.score, u.name, u.id]));
   try {
     await navigator.clipboard.writeText(text);
     game.setStatus("採点結果をコピーしました");
@@ -1303,19 +1365,26 @@ $("copy-results").addEventListener("click", async () => {
 
 // ---- ダイアログ：置換後歌詞表示 ----
 
-async function renderReplacedLyrics(): Promise<void> {
+async function renderReplacedLyrics(reload = true): Promise<void> {
   const lyrics = game.lyrics;
   if (!lyrics) return;
-  const r = await readLyricsFiles(lyrics); // 置換ファイル・歌詞を読み直す（編集を反映する）
-  if (!r.ok && r.message) alert(r.message);
+  if (reload && !game.playing) {
+    const r = await readLyricsFiles(lyrics); // 置換ファイル・歌詞を読み直す（編集を反映する）
+    if (!r.ok && r.message) alert(r.message);
+    if (r.ok) {
+      game.difficulty = difficulty(lyrics);
+      void refreshSongRecord();
+      game.emit("lyrics");
+    }
+  }
   $("lyrics-text").textContent = lyrics.lines.flatMap((l) => l.yomi.map((y) => `${y}\n`)).join("");
   $("lyrics-dialog-title").textContent = lyrics.title;
 }
 $("show-lyrics").addEventListener("click", async () => {
-  await renderReplacedLyrics();
+  await renderReplacedLyrics(!game.playing);
   $<HTMLDialogElement>("lyrics-dialog").showModal();
 });
-$("reload-lyrics").addEventListener("click", () => void renderReplacedLyrics());
+$("reload-lyrics").addEventListener("click", () => void renderReplacedLyrics(true));
 
 // ---- 置換ファイルの生成 ----
 
@@ -1351,11 +1420,18 @@ function renderButtons(): void {
   const connected = !!receiver && game.connected;
   $("conn-state").classList.toggle("on", connected);
   $("conn-text").textContent = connected ? `接続中: ${connectedProgram}` : connecting ? "接続しています…" : "未接続";
-  set("open", !game.playing);
-  set("open-files", !game.playing);
+  set("open", !game.playing && !screen.countingDown);
+  set("open-files", !game.playing && !screen.countingDown);
   set("play", game.canPlay && player.hasAudio && !screen.countingDown);
   set("stop", game.playing || screen.countingDown);
   set("show-lyrics", game.loaded);
+  set("reload-lyrics", game.loaded && !game.playing);
+  // セットリストは、再生中かどうかで押せるボタンが変わるときだけ描き直す
+  const setlistKey = `${game.playing}:${screen.countingDown}:${game.loaded}`;
+  if (setlistKey !== lastSetlistKey) {
+    lastSetlistKey = setlistKey;
+    setlist.render();
+  }
   liveIdInput.disabled = connecting;
   for (const [id, kind] of [["popout", "popup"], ["pip", "pip"]] as const) {
     const open = broadcast.isOpen && broadcast.currentKind === kind;
@@ -1381,7 +1457,20 @@ function renderSettings(): void {
   $("single-input").style.fontSize = `${s.singlePlayTextBoxFontSize}px`;
   renderSize();
   $<HTMLSelectElement>("stretch").value = s.mediaStretch;
+  renderDependentSettings();
   for (const p of fontPickers) p.render();
+}
+
+/** 親の設定がオフのとき、連動して効かなくなる子項目を無効にする */
+function renderDependentSettings(): void {
+  const s = game.settings;
+  const download = settingsForm.elements.namedItem("downloadPlays") as HTMLInputElement | null;
+  if (download) download.disabled = !s.savePlays;
+  const hideRatio = settingsForm.elements.namedItem("liveTopHideRatio") as HTMLSelectElement | null;
+  if (hideRatio) hideRatio.disabled = !s.showLiveTop;
+  for (const el of document.querySelectorAll<HTMLInputElement | HTMLButtonElement>("#chroma-color-row input, #chroma-color-row button")) {
+    el.disabled = !s.separateMedia;
+  }
 }
 
 renderSettings();
@@ -1410,7 +1499,8 @@ let recordedResults: unknown[] | null = null;
 async function recordPlay(force = false): Promise<void> {
   const key = game.songKey;
   if (!records || !key || !game.settings.recordScores || isDemoResult()) return;
-  if (!force && !(receiver && game.connected)) return;
+  const connectedAtPlay = !!currentPlay?.program || (!!receiver && game.connected);
+  if (!force && !connectedAtPlay) return;
   // 同じ回を 2 度記録しない（songResults は曲を流すたびに作り直す）
   const snapshot = [...game.songResults];
   if (recordedResults && recordedResults.length === snapshot.length && recordedResults.every((u, i) => u === snapshot[i])) return;
@@ -1445,7 +1535,7 @@ const plays = typeof indexedDB === "undefined" ? null : indexedDbPlays();
  * 今流している（最後に流した）曲の控え。曲を流し始めるたびに作り直す。
  * program は流し始めたときに接続していた番組（採点結果を公開するとき、同じ放送の結果をまとめるのに使う）
  */
-let currentPlay: { id: string; startedAt: string; downloaded: boolean; program: string } | null = null;
+let currentPlay: { id: string; startedAt: string; downloaded: boolean; program: string; programTitle: string } | null = null;
 let wasPlaying = false;
 game.on("state", () => {
   if (game.playing && !wasPlaying) {
@@ -1455,6 +1545,7 @@ game.on("state", () => {
       startedAt: now.toISOString(),
       downloaded: false,
       program: receiver && game.connected ? connectedProgram : "",
+      programTitle: receiver && game.connected ? connectedProgramTitle : "",
     };
   }
   wasPlaying = game.playing;
@@ -1465,7 +1556,9 @@ async function savePlay(force = false): Promise<void> {
   const cur = currentPlay;
   if (!plays || !cur || !game.settings.savePlays) return;
   const demo = isDemoResult();
-  if (!force && !demo && !(receiver && game.connected)) return;
+  const programId = demo ? DEMO_PROGRAM : cur.program || (receiver && game.connected ? connectedProgram : "");
+  const programTitle = demo ? "デモ" : cur.programTitle || (receiver && game.connected ? connectedProgramTitle : "");
+  if (!force && !demo && !programId) return;
   const results: PlayEntry[] = game.songResults
     .filter((u) => !isInjectedUser(u.id))
     .map((u) => {
@@ -1486,8 +1579,8 @@ async function savePlay(force = false): Promise<void> {
     id: cur.id,
     startedAt: cur.startedAt,
     savedAt: new Date().toISOString(),
-    programId: demo ? DEMO_PROGRAM : receiver && game.connected ? connectedProgram : "",
-    programTitle: demo ? "デモ" : receiver && game.connected ? connectedProgramTitle : "",
+    programId,
+    programTitle,
     songKey: game.songKey,
     title: game.lyricTitle,
     level: game.difficulty?.level ?? null,
@@ -1510,7 +1603,7 @@ function downloadJson(data: unknown, name: string): void {
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
 async function renderRecordsSummary(): Promise<void> {
@@ -1520,7 +1613,6 @@ async function renderRecordsSummary(): Promise<void> {
   $<HTMLButtonElement>("records-export").disabled = all.length === 0;
   $<HTMLButtonElement>("records-clear").disabled = all.length === 0;
 }
-$("tab-records").addEventListener("click", () => void renderRecordsSummary());
 $("records-export").addEventListener("click", async () => {
   if (!records) return;
   const now = new Date();
