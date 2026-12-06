@@ -189,6 +189,11 @@ async function connect(): Promise<void> {
     game.setStatus("番組 ID（lv から始まる番号）または番組の URL を入力してください");
     return;
   }
+  // 番組の接続先は OAuth の API（wsendpoint）でだけ取る。視聴ページの接続先を使う未ログインの経路は、公式ではないので使わない
+  if (!loggedIn) {
+    game.setStatus("番組に接続するには、「ニコニコにログイン」でログインしてください");
+    return;
+  }
   connecting = true;
   renderButtons();
   try {
@@ -196,15 +201,7 @@ async function connect(): Promise<void> {
     const program = await fetchProgram(id);
     const lv = program.programId || id;
     if (program.status && program.status !== "ON_AIR") throw new NicoliveError("", "PROGRAM_ENDED");
-    let url: string;
-    if (loggedIn) {
-      url = await fetchWebSocketUrl(lv);
-    } else if (program.webSocketUrl) {
-      // 未ログイン時の予備の経路（視聴ページの接続先）
-      url = program.webSocketUrl;
-    } else {
-      throw new NicoliveError("ログインしてください", "");
-    }
+    const url = await fetchWebSocketUrl(lv);
     const r = new CommentReceiver({
       onComment: (c) =>
         game.receiveComment({

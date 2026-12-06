@@ -87,7 +87,7 @@ async function me(request: Request, env: Env): Promise<Response> {
 
 /**
  * 視聴ページの embedded-data から番組情報を取り出す。
- * webSocketUrl は未ログイン時の予備（公式の経路ではない）。ログイン中は wsendpoint を使う。
+ * 番組の接続先（WebSocket の URL）はここでは返さない。OAuth の API（wsendpoint）で取る。
  */
 async function program(id: string): Promise<Response> {
   if (!PROGRAM_ID.test(id)) return text(400, "invalid id");
@@ -115,7 +115,6 @@ async function program(id: string): Promise<Response> {
       programId: data.program?.nicoliveProgramId,
       title: data.program?.title,
       status: data.program?.status,
-      webSocketUrl: data.site?.relive?.webSocketUrl ?? "",
       // ユーザー番組の放送者 ID（放送者のコメントを見分けるのに使う）
       broadcasterId: String(data.program?.supplier?.programProviderId ?? ""),
     },

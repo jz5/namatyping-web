@@ -19,7 +19,6 @@ export interface ProgramInfo {
   programId: string;
   title: string;
   status: string;
-  webSocketUrl: string;
   /** 放送者のユーザー ID（ユーザー番組のみ。チャンネル番組では空） */
   broadcasterId: string;
 }
