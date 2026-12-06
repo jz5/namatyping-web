@@ -15,7 +15,7 @@ import { indexedDbStore, SOUND_IDS, SOUND_LABELS, SoundBoard, type SoundId } fro
 import { DEMO_LABEL, DEMO_RESULTS_KEY, DEMO_RESULTS_PATH, demoFiles, DemoRun } from "./demo";
 import { ResultsWindow } from "./resultsWindow";
 import { DEMO_PROGRAM, indexedDbPlays, playFileName, playsFile, toTsv, type PlayEntry, type PlayLog } from "./plays";
-import { applyPlay, exportRecords, indexedDbRecords, mergeRecords, parseRecordsFile, type RecordStore } from "./records";
+import { applyPlay, exportRecords, importRecordsFile, importRecordsMessage, indexedDbRecords, type RecordStore } from "./records";
 import { difficulty, songKey, stars } from "./core/songInfo";
 import { FontCatalog, FontPicker } from "./fontPicker";
 import { collectDirectorySources, sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
@@ -1819,12 +1819,13 @@ $<HTMLInputElement>("records-import-input").addEventListener("change", async (e)
   input.value = "";
   if (!file || !records) return;
   try {
-    const songs = parseRecordsFile(await file.text());
-    for (const song of songs) await records.put(mergeRecords(await records.get(song.key), song));
-    game.setStatus(`${songs.length} 曲の記録を読み込みました`);
-    $("records-summary").textContent = `${songs.length} 曲の記録を読み込みました`;
+    const result = await importRecordsFile(file, records);
+    const message = importRecordsMessage(result);
+    game.setStatus(message);
+    $("records-summary").textContent = message;
     await refreshSongRecord();
-    setTimeout(() => void renderRecordsSummary(), 1500);
+    // 捨てた曲があるときは、知らせを長めに残す
+    setTimeout(() => void renderRecordsSummary(), result.skipped > 0 ? 8000 : 1500);
   } catch (err) {
     $("records-summary").textContent = `読み込めませんでした：${err instanceof Error ? err.message : String(err)}`;
   }

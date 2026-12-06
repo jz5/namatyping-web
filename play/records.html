@@ -28,6 +28,7 @@
       <nav class="tabs" role="tablist" aria-label="表示">
         <button type="button" role="tab" id="tab-plays" aria-controls="panel-plays" aria-selected="true">配信ごとの採点結果</button>
         <button type="button" role="tab" id="tab-songs" aria-controls="panel-songs" aria-selected="false" tabindex="-1">曲ごとの記録</button>
+        <button type="button" role="tab" id="tab-players" aria-controls="panel-players" aria-selected="false" tabindex="-1">参加者ごとの戦績</button>
       </nav>
       <span class="spacer"></span>
       <a class="help-link" href="./help.html#records-tool" target="_blank">ヘルプ</a>
@@ -68,6 +69,11 @@
     <!-- ============ 曲ごとの記録 ============ -->
     <section id="panel-songs" class="panel" role="tabpanel" aria-labelledby="tab-songs" hidden>
       <aside class="side">
+        <div class="side-actions">
+          <button id="records-export" type="button" title="曲ごとの記録をバックアップファイル（.json）に書き出します"><i data-icon="download"></i>書き出す</button>
+          <button id="records-import" type="button" title="バックアップファイル（.json）から曲ごとの記録を読み込み、今の記録と合わせます"><i data-icon="upload"></i>読み込む</button>
+          <input id="records-import-input" type="file" accept=".json,application/json" hidden />
+        </div>
         <p id="songs-empty" class="hint">まだ記録はありません。番組に接続して曲を流すと、曲ごとに参加者の点数を記録します（設定の「記録」）。</p>
         <ol id="songs" class="songs" aria-label="曲"></ol>
       </aside>
@@ -82,6 +88,29 @@
           </div>
         </div>
         <div class="table-wrap"><table id="song-table"></table></div>
+      </main>
+    </section>
+
+    <!-- ============ 参加者ごとの戦績 ============ -->
+    <section id="panel-players" class="panel" role="tabpanel" aria-labelledby="tab-players" hidden>
+      <aside class="side">
+        <div class="side-actions">
+          <input id="player-search" class="side-search" type="search" autocomplete="off" placeholder="名前またはユーザー ID で探す" aria-label="参加者を探す" />
+        </div>
+        <p id="players-empty" class="hint">まだ記録はありません。番組に接続して曲を流すと、参加者ごとの戦績を見られます。</p>
+        <ol id="players" class="songs" aria-label="参加者"></ol>
+      </aside>
+      <main class="view">
+        <div class="view-head">
+          <div>
+            <h2 id="player-title">参加者を選んでください</h2>
+            <p id="player-sub" class="hint">左で参加者を選ぶと、これまでの参加曲・自己ベスト・前回の点数を出します。</p>
+          </div>
+          <div class="view-actions">
+            <button id="copy-player-table" type="button" title="表をコピー：表計算ソフトに貼れる形（タブ区切り）でコピーします" disabled><i data-icon="copy"></i>表をコピー</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="player-table"></table></div>
       </main>
     </section>
     <p id="status" class="status" role="status"></p>
