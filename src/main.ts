@@ -27,6 +27,7 @@ import { MediaPlayer } from "./player";
 import { Screen } from "./screen";
 import { startAnalytics } from "./analytics";
 import { resetBrowserData } from "./reset";
+import { AutoStopController } from "./autoStop";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -476,6 +477,8 @@ screen.video.addEventListener("error", () => {
   );
 });
 screen.video.addEventListener("loadedmetadata", renderButtons);
+const autoStop = new AutoStopController(game);
+screen.video.addEventListener("ended", () => autoStop.onMediaEnded());
 
 /** 読み込む候補が複数あるときに選んでもらう */
 function chooseCandidate(names: string[]): Promise<string | null> {

@@ -59,6 +59,8 @@ export interface Settings {
   effectShortcuts: boolean;
   /** 開始前のカウントダウンの秒数（0 でしない） */
   countdownSeconds: number;
+  /** 曲の再生が終わったあと、自動で終了してランキングを出すまでの待ち秒数（0 で自動終了しない） */
+  autoStopDelaySeconds: number;
   /** プレイ中に上位 3 人を出す */
   showLiveTop: boolean;
   /** 配信用ウィンドウのタイトルとアドレス欄に出す文字（{曲名} は曲名に置き換える。空なら曲名） */
@@ -117,6 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoConfetti: true,
   effectShortcuts: false,
   countdownSeconds: 3,
+  autoStopDelaySeconds: 0,
   showLiveTop: true,
   liveTopHideRatio: 0.2,
   broadcastCaption: "",
@@ -175,6 +178,7 @@ export function loadSettings(): Settings {
     for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
     if (s.confettiAmount !== "low" && s.confettiAmount !== "normal") s.confettiAmount = DEFAULT_SETTINGS.confettiAmount;
     if (![0, 3, 5].includes(s.countdownSeconds)) s.countdownSeconds = DEFAULT_SETTINGS.countdownSeconds;
+    if (![0, 3, 5, 10].includes(s.autoStopDelaySeconds)) s.autoStopDelaySeconds = DEFAULT_SETTINGS.autoStopDelaySeconds;
     if (![0, 0.1, 0.2, 0.3, 0.5].includes(s.liveTopHideRatio)) s.liveTopHideRatio = DEFAULT_SETTINGS.liveTopHideRatio;
     return s;
   } catch {
