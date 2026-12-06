@@ -2,7 +2,7 @@
  * 同じ放送で公開した曲の合計ランキング集計（src/broadcastRanking.ts）
  */
 import { describe, expect, it } from "vitest";
-import { aggregateBroadcastRanking, type BroadcastSongResult } from "../src/broadcastRanking";
+import { aggregateBroadcastRanking, broadcastSummary, type BroadcastSongResult } from "../src/broadcastRanking";
 
 describe("同じ放送の合計ランキング", () => {
   it("複数曲の点数を名前ごとに合計し、同点は同じ順位にする", () => {
@@ -43,11 +43,41 @@ describe("同じ放送の合計ランキング", () => {
         title: "曲",
         playedAt: "2026-12-06T12:00:00Z",
         ranking: [
-          { name: "名無し", score: 300 },
-          { name: "名無し", score: 700 },
+          { name: "たろう", score: 300 },
+          { name: "たろう", score: 700 },
         ],
       },
     ];
-    expect(aggregateBroadcastRanking(songs)).toEqual([{ rank: 1, name: "名無し", total: 700, songs: 1, scores: [700] }]);
+    expect(aggregateBroadcastRanking(songs)).toEqual([{ rank: 1, name: "たろう", total: 700, songs: 1, scores: [700] }]);
+  });
+
+  it("「名無し」と空の名前は合計に入れない（別の人が 1 人にまとまって上位に入らないように）", () => {
+    const songs: BroadcastSongResult[] = [
+      {
+        id: "a",
+        title: "1 曲目",
+        playedAt: "2026-12-06T12:00:00Z",
+        ranking: [
+          { name: "名無し", score: 1000 },
+          { name: "たろう", score: 600 },
+          { name: "", score: 900 },
+        ],
+      },
+      {
+        id: "b",
+        title: "2 曲目",
+        playedAt: "2026-12-06T12:10:00Z",
+        ranking: [
+          { name: " 名無し ", score: 1000 },
+          { name: "  ", score: 900 },
+        ],
+      },
+    ];
+    expect(aggregateBroadcastRanking(songs)).toEqual([{ rank: 1, name: "たろう", total: 600, songs: 1, scores: [600, null] }]);
+  });
+
+  it("何曲を集計したかと、読めなかった曲の数を出す", () => {
+    expect(broadcastSummary(3, 0)).toBe("3 曲を集計");
+    expect(broadcastSummary(3, 2)).toBe("5 曲中 3 曲を集計（2 曲は読み込めませんでした）");
   });
 });

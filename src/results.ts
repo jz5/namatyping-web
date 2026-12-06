@@ -6,7 +6,13 @@
 import "./results.css";
 import { cupSvg, rankChangeElement } from "./rankBadge";
 import { startAnalytics } from "./analytics";
-import { aggregateBroadcastRanking, type BroadcastSongResult, type BroadcastTotalRow } from "./broadcastRanking";
+import {
+  aggregateBroadcastRanking,
+  broadcastSummary,
+  type BroadcastRankingResponse,
+  type BroadcastSongResult,
+  type BroadcastTotalRow,
+} from "./broadcastRanking";
 
 interface Entry {
   rank: number | null;
@@ -210,14 +216,17 @@ function renderBroadcast(id: string, songs: NonNullable<Results["broadcast"]>): 
       return li;
     }),
   );
-  setupBroadcastTotal(id, songs);
+  setupBroadcastTotal(id);
 }
 
 // ---- この放送の合計ランキング ----
 
-let broadcastCache: { songs: BroadcastSongResult[]; rows: BroadcastTotalRow[] } | null = null;
+/** 表示中の合計ランキング（名前で探すのに使う） */
+let broadcastShown: { songs: BroadcastSongResult[]; rows: BroadcastTotalRow[] } | null = null;
+/** すべての曲を読めたときだけ取っておく。欠けていたら、次に開くときに読み直す */
+let broadcastComplete = false;
 
-function setupBroadcastTotal(currentId: string, songs: NonNullable<Results["broadcast"]>): void {
+function setupBroadcastTotal(currentId: string): void {
   const btn = $("broadcast-total-btn") as HTMLButtonElement;
   const totalSection = $("broadcast-total-section");
   const rankingSection = $("ranking-section");
@@ -233,12 +242,12 @@ function setupBroadcastTotal(currentId: string, songs: NonNullable<Results["broa
   };
 
   search.addEventListener("input", () => {
-    if (!broadcastCache) return;
+    if (!broadcastShown) return;
     const q = normalizeName(search.value);
     const rows = [...document.querySelectorAll<HTMLTableRowElement>("#broadcast-total-body tr")];
     let shown = 0;
     rows.forEach((tr, i) => {
-      const hit = q === "" || normalizeName(broadcastCache!.rows[i].name).includes(q);
+      const hit = q === "" || normalizeName(broadcastShown!.rows[i].name).includes(q);
       tr.hidden = !hit;
       if (hit) shown++;
     });
@@ -250,55 +259,47 @@ function setupBroadcastTotal(currentId: string, songs: NonNullable<Results["broa
       setTotalVisible(false);
       return;
     }
-    if (!broadcastCache) {
+    if (!broadcastComplete) {
       btn.disabled = true;
       btn.textContent = "読み込み中…";
-      try {
-        const loaded = await fetchBroadcastSongs(currentId, songs);
-        broadcastCache = { songs: loaded, rows: aggregateBroadcastRanking(loaded) };
-        renderBroadcastTotal(broadcastCache.songs, broadcastCache.rows);
-      } catch {
-        $("message").textContent = "この放送の合計ランキングを読み込めませんでした。";
-        btn.disabled = false;
+      const data = await fetchBroadcastRanking(currentId);
+      btn.disabled = false;
+      if (typeof data === "string") {
+        $("message").textContent = data;
         btn.textContent = "この放送の合計ランキング";
         return;
       }
-      btn.disabled = false;
+      $("message").textContent = "";
+      const rows = aggregateBroadcastRanking(data.songs);
+      broadcastShown = { songs: data.songs, rows };
+      broadcastComplete = data.missing === 0;
+      search.value = "";
+      $("broadcast-search-count").textContent = "";
+      renderBroadcastTotal(data.songs, rows, data.missing);
     }
     setTotalVisible(true);
   });
 }
 
-/** 同じ放送の各曲の結果を並列数制限付きで取得する（いま開いている曲は取得済みの結果を使う） */
-async function fetchBroadcastSongs(
-  currentId: string,
-  songs: NonNullable<Results["broadcast"]>,
-): Promise<BroadcastSongResult[]> {
-  const results = new Array<BroadcastSongResult | null>(songs.length).fill(null);
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < songs.length) {
-      const i = cursor++;
-      const s = songs[i];
-      if (s.id === currentId && current) {
-        results[i] = { id: s.id, title: current.title, playedAt: current.playedAt, ranking: current.ranking };
-        continue;
-      }
-      const res = await fetch(`/play/api/results/${encodeURIComponent(s.id)}`).catch(() => null);
-      if (!res || !res.ok) continue;
-      const d = (await res.json().catch(() => null)) as Results | null;
-      if (d) results[i] = { id: s.id, title: d.title, playedAt: d.playedAt, ranking: d.ranking };
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(5, songs.length) }, worker));
-  const valid = results.filter((x): x is BroadcastSongResult => x !== null);
-  if (valid.length === 0) throw new Error("no songs");
-  return valid;
+/** 同じ放送の各曲の名前と点数を、サーバーでまとめたものを読む。読めなければ、出すメッセージを返す */
+async function fetchBroadcastRanking(id: string): Promise<BroadcastRankingResponse | string> {
+  const fallback = "この放送の合計ランキングを読み込めませんでした。もう一度お試しください。";
+  const res = await fetch(`/play/api/results/${encodeURIComponent(id)}/broadcast`).catch(() => null);
+  if (!res || !res.ok) {
+    const body = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {};
+    return body.error ?? fallback;
+  }
+  const data = (await res.json().catch(() => null)) as BroadcastRankingResponse | null;
+  if (!data || !Array.isArray(data.songs)) return fallback;
+  return { songs: data.songs, missing: Number.isSafeInteger(data.missing) ? data.missing : 0 };
 }
 
-function renderBroadcastTotal(songs: BroadcastSongResult[], rows: BroadcastTotalRow[]): void {
-  $("broadcast-total-title").textContent = `この放送の合計ランキング（${songs.length} 曲）`;
-  $("broadcast-total-meta").textContent = `参加 ${rows.length} 人・各曲 1000 点満点の合計`;
+function renderBroadcastTotal(songs: BroadcastSongResult[], rows: BroadcastTotalRow[], missing: number): void {
+  $("broadcast-total-title").textContent = `この放送の合計ランキング（名前ごと・${songs.length} 曲）`;
+  $("broadcast-total-meta").textContent =
+    rows.length === 0
+      ? `${broadcastSummary(songs.length, missing)}・合計に入る参加者がいません`
+      : `${broadcastSummary(songs.length, missing)}・参加 ${rows.length} 人・各曲 1000 点満点の合計`;
   const headRow = document.createElement("tr");
   for (const [label, cls] of [["順位", ""], ["名前", ""], ["合計", "num"], ["曲数", "num"]]) {
     const th = document.createElement("th");
@@ -307,15 +308,17 @@ function renderBroadcastTotal(songs: BroadcastSongResult[], rows: BroadcastTotal
     headRow.append(th);
   }
   songs.forEach((s, i) => {
+    const title = s.title || "（曲名なし）";
     const th = document.createElement("th");
     th.className = "num song-col";
-    th.textContent = `${i + 1}. ${s.title || "曲名なし"}`;
-    th.title = s.title || "曲名なし";
+    th.textContent = `${i + 1}. ${title}`;
+    th.title = title;
     headRow.append(th);
   });
   $("broadcast-total-head").replaceChildren(headRow);
 
   const shareWrap = $("broadcast-share-wrap");
+  shareWrap.hidden = true;
   const share = $("broadcast-share-x") as HTMLAnchorElement;
   $("broadcast-total-body").replaceChildren(
     ...rows.map((r) => {
