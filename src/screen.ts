@@ -499,13 +499,19 @@ export class Screen {
     for (const u of users) {
       const entry = document.createElement("span");
       entry.className = "nt-rank-entry";
-      const head = document.createElement("span");
-      head.textContent = `${g.displayRank(u) ?? ""}位 ${g.displayScore(u)}点`;
+      // 順位・点数は幅をそろえ、プロポーショナルフォントでも名前の始まりが上下でそろうようにする
+      const rank = document.createElement("span");
+      rank.className = "nt-rank-no";
+      rank.textContent = `${g.displayRank(u) ?? ""}位`;
+      const score = document.createElement("span");
+      score.className = "nt-rank-score";
+      score.textContent = `${g.displayScore(u)}点`;
       const name = document.createElement("span");
       name.className = "nt-rank-name";
       name.textContent = u.name;
       if (u.premium === ChatSource.Broadcaster || u.highlighted) name.classList.add("nt-red");
-      entry.append(head, name);
+      // 上がり下がりと記録更新のしるしは名前のあとに付け、名前が長いときは名前のほうを … で切る
+      entry.append(rank, score, name, ...this.rankingExtras(u));
       div.append(entry);
     }
     return div;
@@ -537,20 +543,27 @@ export class Screen {
     name.className = "nt-rank-name";
     name.textContent = u.name;
     if (u.premium === ChatSource.Broadcaster || u.highlighted) name.classList.add("nt-red");
-    div.append(cup, rank, score, name);
-    // 前回順位と比べた上がり下がり（曲のランキングだけ）
-    const change = g.rankingKind === "song" ? rankChangeElement(u.rank, u.previousRank) : null;
-    if (change) div.append(change);
+    div.append(cup, rank, score, name, ...this.rankingExtras(u));
+    return div;
+  }
+
+  /** 前回順位からの上がり下がりと、記録更新のしるし（曲のランキングだけ）。名前のあとに付ける */
+  private rankingExtras(u: User): HTMLElement[] {
+    const g = this.game;
+    if (g.rankingKind !== "song") return [];
+    const out: HTMLElement[] = [];
+    const change = rankChangeElement(u.rank, u.previousRank);
+    if (change) out.push(change);
     // 記録の更新（Web 版で追加）。この曲の最高点を優先して 1 つだけ出す
-    const r = g.rankingKind === "song" && g.settings.showRecordBadges ? u.record : null;
+    const r = g.settings.showRecordBadges ? u.record : null;
     if (r && (r.newSongBest || r.newBest)) {
       const badge = document.createElement("span");
       badge.className = `nt-badge ${r.newSongBest ? "nt-badge-song" : "nt-badge-self"}`;
       badge.textContent = r.newSongBest ? "最高点" : "自己ベスト";
       badge.title = r.newSongBest ? "この曲の最高点を更新" : `自己ベストを更新（前は ${r.bestBefore}点）`;
-      div.append(badge);
+      out.push(badge);
     }
-    return div;
+    return out;
   }
 
   private renderTime(): void {

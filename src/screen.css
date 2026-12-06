@@ -298,6 +298,9 @@
 }
 .nt-ranking {
   padding: 5px 10px;
+  /* まとめ行を 2 人並べられる幅があるかを、まとめ行の文字の大きさで測る（下の @container） */
+  container: nt-ranking / inline-size;
+  font-size: calc(var(--ranking-size) * 0.85);
 }
 .nt-rank {
   color: var(--ranking-color, #fff);
@@ -307,6 +310,14 @@
   font-family: var(--ranking-font);
   font-size: var(--ranking-size);
   font-weight: bold;
+  white-space: nowrap;
+}
+/* 縮めてよいのは名前だけ。順位・点数・しるしは折り返さず、名前を … で切る */
+.nt-rank > * {
+  flex: none;
+}
+.nt-rank > .nt-rank-name {
+  flex: 0 1 auto;
 }
 .nt-rank .nt-red {
   color: red;
@@ -330,24 +341,51 @@
 }
 /* 参加者が多いときに何人かをまとめた行。少し小さくし、1 行に収める（入りきらない分は隠す） */
 .nt-rank-group {
-  font-size: calc(var(--ranking-size) * 0.75);
+  font-size: calc(var(--ranking-size) * 0.85);
+  /* 1〜10 位のカップの幅だけ空けて、順位の始まりを上の行とそろえる */
+  padding-left: calc(var(--ranking-size) * 1.05 + 5px);
   gap: 0.9em;
   overflow: hidden;
   white-space: nowrap;
 }
 .nt-rank-group .nt-rank-entry {
   display: inline-flex;
+  overflow: hidden;
+  align-items: baseline;
   gap: 0.3em;
   min-width: 0;
-  /* 4 人で行を等分し、長い名前は … で切る */
-  flex: 0 1 calc((100% - 2.7em) / 4);
+  /* 2 人で行を等分し、入りきらない長い名前は … で切る */
+  flex: 0 1 calc((100% - 0.9em) / 2);
 }
-.nt-rank-entry > span:first-child {
+/* 文字が大きいと 2 人並べたときに名前が読めないので、1 人ずつの行にする（出す速さは同じ）。画面の幅は 800 なので、文字の大きさ 21 までは 2 人並ぶ */
+@container nt-ranking (max-width: 34em) {
+  .nt-rank-group {
+    flex-direction: column;
+    gap: 0;
+  }
+  .nt-rank-group .nt-rank-entry {
+    flex: none;
+    max-width: 100%;
+  }
+}
+.nt-rank-group .nt-rank-no,
+.nt-rank-group .nt-rank-score {
   flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* 「50位」「1000点」が入る幅（数字の幅がそろわないフォントでも、名前の始まりをそろえる） */
+.nt-rank-group .nt-rank-no {
+  min-width: 2.6em;
+  text-align: left;
+}
+.nt-rank-group .nt-rank-score {
+  min-width: 3.4em;
 }
 /* 下位の人数だけの行 */
 .nt-rank-rest {
   font-size: calc(var(--ranking-size) * 0.8);
+  padding-left: calc(var(--ranking-size) * 1.05 + 5px);
   opacity: 0.85;
 }
 /* 前回順位と比べた上がり下がり */

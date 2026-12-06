@@ -824,21 +824,22 @@ export interface RankingStep {
   delayMs: number;
 }
 
-/** 1 人ずつ出すのは、参加者がこの人数までのとき（1 人 1 秒で 20 秒） */
-export const RANKING_ALL_SINGLE = 20;
+/** 1 人ずつ出すのは、参加者がこの人数までのとき（1 人 1 秒で 30 秒） */
+export const RANKING_ALL_SINGLE = 30;
 /** 参加者が多いとき、1 人ずつ出す上位の人数 */
 export const RANKING_TOP_SINGLE = 10;
 /** 名前を出すのはこの順番まで。ここから下は人数だけ（画面に見えるのは 10 行ほどなので、それ以上出しても押し出されて見えない） */
 export const RANKING_NAMED = 50;
 /** まとめた行に入れる人数 */
-export const RANKING_GROUP_SIZE = 4;
+export const RANKING_GROUP_SIZE = 2;
 /** まとめた行を出す間隔（ミリ秒） */
 const RANKING_GROUP_DELAY_MS = 800;
 
 /**
  * 上位から順に並べた参加者を、出す区切りにする（上位が先）。
- * 20 人までは 1 人 1 秒。21 人からは、上位 10 人を 1 人 1 秒、50 番目までを 4 人ずつ 0.8 秒、
- * 51 番目からは「51 位以下 ○ 人」の 1 行にまとめる。全体は 20 秒を超えない（10 + 10 × 0.8 + 0.5 = 18.5 秒）
+ * 30 人までは 1 人 1 秒（最大 30 秒）。31 人からは、上位 10 人を 1 人 1 秒、50 番目までを 2 人ずつ 0.8 秒、
+ * 51 番目からは「51 位以下 ○ 人」の 1 行にまとめる（最大 10 + 20 × 0.8 + 0.5 = 26.5 秒）。全体は 30 秒を超えない。
+ * 1 行に並べるのは 2 人まで（3 人以上だと、名前が数文字しか見えない）
  */
 export function rankingSteps(ordered: readonly User[]): RankingStep[] {
   if (ordered.length <= RANKING_ALL_SINGLE) return ordered.map((u) => ({ kind: "single", users: [u], delayMs: 1000 }));

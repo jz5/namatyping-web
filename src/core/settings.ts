@@ -152,8 +152,8 @@ export function normalizeColor(v: string): string | null {
 export const LIMITS = {
   /** 開始時に残すログの件数 */
   recentMessagesCount: 100,
-  /** ランキング表示にかける時間の上限（秒）。出し方は src/core/game.ts の rankingSteps で、これを超えないように決めている */
-  durationSecondsLimitDisplayingRanking: 20,
+  /** ランキング表示にかける時間の上限（秒。Windows 版は 20 秒）。出し方は src/core/game.ts の rankingSteps で、これを超えないように決めている */
+  durationSecondsLimitDisplayingRanking: 30,
   /** フォントサイズは 10 より大きく 34 以下 */
   minFontSizeExclusive: 10,
   maxFontSize: 34,

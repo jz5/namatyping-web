@@ -326,7 +326,7 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
     expect(game.commentsPerMinute).toBe(1);
   });
 
-  it("参加者が多いと、上位 10 人は 1 人ずつ、50 番目までは 4 人ずつ、その下は人数だけを出し、20 秒以内に終える", () => {
+  it("参加者が多いと、上位 10 人は 1 人ずつ、50 番目までは 2 人ずつ、その下は人数だけを出し、30 秒以内に終える", () => {
     const { game, events, setTime, time } = setup();
     const player = game.player as Player & { position: number };
     game.play();
@@ -347,24 +347,24 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
       setTime(time() + 100);
       game.tick();
     }
-    expect(end - start).toBeLessThanOrEqual(21000);
+    expect(end - start).toBeLessThanOrEqual(30000);
     const kinds = [...game.rankedSteps].reverse().map((s) => [s.kind, s.users.length]);
-    // 出した順（下位から）：人数だけの 1 行 → 4 人ずつ 10 行 → 1 人ずつ 10 行
+    // 出した順（下位から）：人数だけの 1 行 → 2 人ずつ 20 行 → 1 人ずつ 10 行
     expect(kinds[0]).toEqual(["rest", 950]);
-    expect(kinds.slice(1, 11).every(([k, n]) => k === "group" && n === 4)).toBe(true);
-    expect(kinds.slice(11).every(([k, n]) => k === "single" && n === 1)).toBe(true);
-    expect(kinds).toHaveLength(21);
+    expect(kinds.slice(1, 21).every(([k, n]) => k === "group" && n === 2)).toBe(true);
+    expect(kinds.slice(21).every(([k, n]) => k === "single" && n === 1)).toBe(true);
+    expect(kinds).toHaveLength(31);
     expect(game.rankedUsers).toHaveLength(1000);
     expect(game.rankedSteps[0].users[0].rank).toBe(1);
-    expect(events.filter((e) => e.startsWith("reveal"))).toHaveLength(21);
+    expect(events.filter((e) => e.startsWith("reveal"))).toHaveLength(31);
   });
 
-  it("20 人までは、今までどおり 1 人ずつ 1 秒ごとに出す", () => {
-    const users = Array.from({ length: 20 }, (_, i) => ({ id: `u${i}` }) as unknown as User);
+  it("30 人までは 1 人ずつ 1 秒ごとに出し、31 人からはまとめる", () => {
+    const users = Array.from({ length: 30 }, (_, i) => ({ id: `u${i}` }) as unknown as User);
     expect(rankingSteps(users).map((s) => [s.kind, s.delayMs])).toEqual(users.map(() => ["single", 1000]));
-    const many = Array.from({ length: 21 }, (_, i) => ({ id: `u${i}` }) as unknown as User);
+    const many = Array.from({ length: 31 }, (_, i) => ({ id: `u${i}` }) as unknown as User);
     const steps = rankingSteps(many);
-    expect(steps.map((s) => [s.kind, s.users.length])).toEqual([...Array(10).fill(["single", 1]), ["group", 4], ["group", 4], ["group", 3]]);
-    expect(steps.reduce((t, s) => t + s.delayMs, 0)).toBeLessThanOrEqual(20000);
+    expect(steps.map((s) => [s.kind, s.users.length])).toEqual([...Array(10).fill(["single", 1]), ...Array(10).fill(["group", 2]), ["group", 1]]);
+    expect(steps.reduce((t, s) => t + s.delayMs, 0)).toBeLessThanOrEqual(30000);
   });
 });
