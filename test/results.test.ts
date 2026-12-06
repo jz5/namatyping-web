@@ -251,4 +251,36 @@ describe("採点結果の公開", () => {
     for (let i = 0; i < 50; i++) expect((await publish(post(sample), env)).status).toBe(201);
     expect((await publish(post(sample), env)).status).toBe(429);
   });
+
+  it("長い絵文字を切り詰めても壊れたサロゲートにならず、タイムゾーンの違う日時も正しく並ぶ", async () => {
+    const longEmoji = "😀".repeat(120);
+    const res1 = await publish(
+      post({
+        ...sample,
+        title: longEmoji,
+        playedAt: "2026-12-06T21:05:00+09:00", // UTC 12:05
+        program: "lv777",
+        ranking: [{ ...sample.ranking[0], name: longEmoji }],
+      }),
+      env,
+    );
+    expect(res1.status).toBe(201);
+    const { id: id1 } = (await res1.json()) as { id: string };
+    const res2 = await publish(
+      post({
+        ...sample,
+        title: "先",
+        playedAt: "2026-12-06T12:00:00Z", // UTC 12:00
+        program: "lv777",
+      }),
+      env,
+    );
+    const { id: id2 } = (await res2.json()) as { id: string };
+
+    const data = (await (await get(id1, env)).json()) as { title: string; ranking: { name: string }[]; broadcast: { id: string }[] };
+    // サロゲートペアの片割れが残っていないこと
+    expect([...data.ranking[0].name]).toHaveLength(100);
+    expect(data.ranking[0].name).toBe("😀".repeat(100));
+    expect(data.broadcast.map((s) => s.id)).toEqual([id2, id1]);
+  });
 });

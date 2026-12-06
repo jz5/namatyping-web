@@ -121,6 +121,17 @@ export class CommentReceiver {
   /** 番組の WebSocket に接続し、messageServer の viewUri を返す。接続は座席維持のため開いたままにする。 */
   private openWebSocket(url: string): Promise<string> {
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (uri: string) => {
+        if (settled) return;
+        settled = true;
+        resolve(uri);
+      };
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
       const ws = new WebSocket(url);
       this.ws = ws;
       ws.onopen = () => {
@@ -128,24 +139,28 @@ export class CommentReceiver {
         ws.send(JSON.stringify({ type: "startWatching", data: { reconnect: false } }));
       };
       ws.onmessage = (e) => {
-        const msg = JSON.parse(e.data);
+        let msg: { type?: string; data?: Record<string, unknown> };
+        try {
+          msg = JSON.parse(String(e.data));
+        } catch {
+          return;
+        }
         switch (msg.type) {
           case "ping":
-            ws.send(JSON.stringify({ type: "pong" }));
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "pong" }));
             break;
           case "seat":
             clearInterval(this.keepSeatTimer);
-            this.keepSeatTimer = window.setInterval(
-              () => ws.send(JSON.stringify({ type: "keepSeat" })),
-              (msg.data.keepIntervalSec ?? 30) * 1000,
-            );
+            this.keepSeatTimer = window.setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "keepSeat" }));
+            }, (Number(msg.data?.keepIntervalSec) || 30) * 1000);
             break;
           case "messageServer":
-            resolve(msg.data.viewUri);
+            if (typeof msg.data?.viewUri === "string") done(msg.data.viewUri);
             break;
           case "error":
             this.cb.onLog(`WebSocket error: ${JSON.stringify(msg.data)}`);
-            reject(new NicoliveError(msg.data?.code ?? "websocket error", msg.data?.code ?? ""));
+            fail(new NicoliveError(String(msg.data?.code ?? "websocket error"), String(msg.data?.code ?? "")));
             break;
           case "disconnect":
             this.cb.onLog(`WebSocket disconnect: ${msg.data?.reason}`);
@@ -156,8 +171,10 @@ export class CommentReceiver {
         this.cb.onLog(`WebSocket 切断 (${e.code})`);
         // 自分で閉じたのでなければ切断として扱う
         if (this.ws === ws) this.stop();
+        // messageServer を受け取る前に切断された場合は呼び出し元を待たせ続けない
+        fail(new Error(`WebSocket 切断 (${e.code})`));
       };
-      ws.onerror = () => reject(new Error("WebSocket 接続失敗"));
+      ws.onerror = () => fail(new Error("WebSocket 接続失敗"));
     });
   }
 
@@ -168,7 +185,9 @@ export class CommentReceiver {
       let next: string | null = null;
       try {
         this.stats.viewRequests++;
-        for await (const entry of this.stream(`${viewUri}?at=${at}`, ChunkedEntrySchema)) {
+        const u = new URL(viewUri);
+        u.searchParams.set("at", at);
+        for await (const entry of this.stream(u.href, ChunkedEntrySchema)) {
           const e = entry.entry;
           if (e.case === "segment" || e.case === "previous") {
             const uri = e.value.uri;
@@ -206,6 +225,7 @@ export class CommentReceiver {
       this.stats.retries++;
       this.cb.onLog(`segment 取得失敗、再試行 ${attempt + 1}: ${err}`);
       await sleep(500 * 2 ** attempt);
+      if (this.abort.signal.aborted) return;
       return this.pullSegment(uri, attempt + 1);
     }
   }
