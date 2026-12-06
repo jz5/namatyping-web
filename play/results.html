@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>採点結果 - ニコ生タイピング</title>
+  </head>
+  <body>
+    <main>
+      <p class="app">ニコ生タイピング</p>
+      <h1 id="title">採点結果</h1>
+      <p id="meta" class="meta"></p>
+      <p id="message" role="status"></p>
+
+      <section id="ranking-section" hidden>
+        <h2>ランキング</h2>
+        <p class="hint">名前を選ぶと、その人の判定の履歴を表示します。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>順位</th><th>名前</th><th class="num">点数</th><th class="num">前回順位</th><th class="num">合計点数</th></tr>
+            </thead>
+            <tbody id="ranking"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="detail-section" hidden>
+        <h2 id="detail-title"></h2>
+        <p id="detail-summary" class="meta"></p>
+        <p class="hint">打った言葉は載せていません（並べると歌詞になるため）。歌詞の何行目・何語目か、その行が流れた時間から、どこで間違えたか振り返ってください。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th class="num">コメント番号</th><th>判定</th><th>歌詞の場所</th><th class="num">時間</th></tr>
+            </thead>
+            <tbody id="detail"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer>
+        <p>公開から 30 日で消えます。名前は参加者がコメントで付けたものです。</p>
+        <p><a href="/play/">ニコ生タイピング Web 版</a></p>
+      </footer>
+    </main>
+    <script type="module" src="/src/results.ts"></script>
+  </body>
+</html>

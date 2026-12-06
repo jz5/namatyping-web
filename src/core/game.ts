@@ -37,12 +37,21 @@ export enum Rating {
   Skip = "Skip",
 }
 
+/**
+ * 採点の記録
+ *
+ * lineIndex / wordIndex の意味は判定で違う（Web 版で Skip と None にも付けた）。
+ * - Great / Good … 当たった単語
+ * - Skip … 飛ばした最初の単語。飛ばした数は skipCount
+ * - None（外れ）… そのとき次に打つはずだった単語
+ */
 export interface ScoringResult {
   lineIndex?: number;
   wordIndex?: number;
   text?: string;
   rating: Rating;
   commentNo?: number;
+  skipCount?: number;
 }
 
 /** ユーザー固有の設定フラグ（名前の後ろの [e] など） */
@@ -411,7 +420,8 @@ export class Game {
         }
       }
       if (!finished) {
-        user.scoringResults.push({ text: t, rating: Rating.None, commentNo: c.no });
+        const [lineIndex, wordIndex] = this.nextWord(user);
+        user.scoringResults.push({ text: t, rating: Rating.None, commentNo: c.no, lineIndex, wordIndex });
       }
     }
   }
@@ -425,7 +435,28 @@ export class Game {
     } else if (i === user.lyricsIndex + 1) {
       if (j === 0 && user.lyricsSubIndex === lines[i - 1].words.length) skipped = false;
     }
-    if (skipped) user.scoringResults.push({ rating: Rating.Skip });
+    if (!skipped) return;
+    // 飛ばした範囲（次に打つはずだった単語から、当たった単語の手前まで）
+    const [lineIndex, wordIndex] = this.nextWord(user);
+    let skipCount = 0;
+    for (let li = lineIndex; li <= i && li < lines.length; li++) {
+      const from = li === lineIndex ? wordIndex : 0;
+      const to = li === i ? j : lines[li].words.length;
+      skipCount += Math.max(0, to - from);
+    }
+    user.scoringResults.push({ rating: Rating.Skip, lineIndex, wordIndex, skipCount });
+  }
+
+  /** ユーザーが次に打つはずの単語の位置。行の終わりまで打っていれば次の行の頭 */
+  private nextWord(user: User): [number, number] {
+    const lines = this.lyrics!.lines;
+    let i = user.lyricsIndex;
+    let j = user.lyricsSubIndex;
+    while (i < lines.length - 1 && j >= lines[i].words.length) {
+      i++;
+      j = 0;
+    }
+    return [i, j];
   }
 
   // ---- ランキング ----

@@ -11,11 +11,13 @@
  *   GET  /play/api/program?id=      … 視聴ページから番組情報（lv ID など）を取り出す
  *   GET  /play/api/wsendpoint?programId=  … OAuth API で番組の WebSocket URL を取る
  *   GET  /play/api/mpn?url=         … NDGR メッセージサーバー（mpn.live.nicovideo.jp）の素通し
+ *   /play/api/results・/play/r/<ID> … 採点結果の公開（results.ts）
  *
  * 番組の WebSocket はブラウザから直接つなぐ（Origin で拒否されないことを確認済み）。
  * コメントの受信・protobuf の解釈はブラウザ側で行い、ここでは中身に触れずに素通しする。
  */
 import { callback, clearSessionCookie, freshSession, login, logout, readSession, type Env } from "./auth";
+import * as results from "./results";
 
 const PROGRAM_ID = /^(lv|ch|co|user\/)\d+$/;
 const MPN_HOST = "mpn.live.nicovideo.jp";
@@ -25,6 +27,14 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
+
+    // 採点結果の公開
+    const resultsMatch = /^\/play\/(?:api\/results|r)\/([^/]+)$/.exec(url.pathname);
+    if (resultsMatch && !results.RESULT_ID.test(resultsMatch[1])) return text(404, "Not Found");
+    if (route === "POST /play/api/results") return results.publish(request, env);
+    if (resultsMatch && url.pathname.startsWith("/play/r/") && request.method === "GET") return results.page(request, env);
+    if (resultsMatch && request.method === "GET") return results.get(resultsMatch[1], env);
+    if (resultsMatch && request.method === "DELETE") return results.remove(request, resultsMatch[1], env);
 
     switch (route) {
       case "GET /oauth":
@@ -47,7 +57,7 @@ export default {
         return text(404, "Not Found");
     }
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<results.ResultsEnv>;
 
 async function me(request: Request, env: Env): Promise<Response> {
   const s = await readSession(request, env);

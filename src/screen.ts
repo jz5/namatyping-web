@@ -11,8 +11,15 @@ import { ChatSource, type Game, type RecentLyric, type User } from "./core/game"
 import { wipeChars, type WipeChar } from "./core/lyrics";
 import { LIMITS } from "./core/settings";
 import { formatTime } from "./core/text";
+import { icon, type IconName } from "./icons";
 
 const FONT_FAMILY = `"Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif`;
+
+/** 設定したフォント名を CSS の font-family にする。見つからない文字は既定のフォントで出す */
+export function fontFamily(name: string): string {
+  const n = name.replace(/["\\\n]/g, "").trim();
+  return n ? `"${n}", ${FONT_FAMILY}` : FONT_FAMILY;
+}
 
 type FontKey = "messageFontSize" | "lyricFontSize" | "rankingFontSize";
 
@@ -73,10 +80,10 @@ export class Screen {
     this.disconnected.innerHTML = `${WARNING_SVG}<span class="nt-shadow">未接続</span>`;
     const msgBar = el("div", "nt-toolbar", this.messagesArea);
     msgBar.append(
-      this.button("✕", "クリア", () => game.clearMessages(), "nt-gap"),
-      this.toggle("名", "ユーザー名", "showNameEntryMessages"),
-      this.toggle("点", "採点メッセージ", "showPointMessages"),
-      this.toggle("コ", "コメント", "showFilteredMessages"),
+      this.button("trash", "ログを消す", () => game.clearMessages(), "nt-gap"),
+      this.toggle("nameCard", "名前設定のメッセージを表示", "showNameEntryMessages"),
+      this.toggle("star", "採点のメッセージを表示", "showPointMessages"),
+      this.toggle("comment", "コメントを表示", "showFilteredMessages"),
       this.fontButton("messageFontSize", 1, "nt-gap"),
       this.fontButton("messageFontSize", -1),
     );
@@ -165,6 +172,7 @@ export class Screen {
     const outer = this.outerSize;
     Object.assign(this.root.style, { width: `${outer.width}px`, height: `${outer.height}px` });
     this.root.classList.toggle("nt-separate", s.separateMedia);
+    this.root.classList.toggle("nt-no-toolbars", s.showControlPanel);
     Object.assign(this.media.style, { width: `${w}px`, height: `${h}px` });
     Object.assign(this.chroma.style, { width: `${w}px`, height: `${h}px` });
     this.chroma.hidden = !s.separateMedia;
@@ -178,11 +186,17 @@ export class Screen {
     this.root.style.setProperty("--message-size", `${s.messageFontSize}px`);
     this.root.style.setProperty("--lyric-size", `${s.lyricFontSize}px`);
     this.root.style.setProperty("--ranking-size", `${s.rankingFontSize}px`);
+    this.root.style.setProperty("--message-font", fontFamily(s.messageFontFamily));
+    this.root.style.setProperty("--lyric-font", fontFamily(s.lyricFontFamily));
+    this.root.style.setProperty("--ranking-font", fontFamily(s.rankingFontFamily));
     this.bottomRect.style.opacity = String(s.bottomGridOpacity);
     this.bottomRect.hidden = s.separateMedia;
     this.timeBox.hidden = !s.showTimeOnLyricsGrid;
     this.lineCount.value = String(s.recentLyricLineCount);
-    for (const t of this.toggles) t.el.classList.toggle("nt-on", s[t.key]);
+    for (const t of this.toggles) {
+      t.el.classList.toggle("nt-on", s[t.key]);
+      t.el.setAttribute("aria-pressed", String(s[t.key]));
+    }
     for (const b of this.fontButtons) b.el.disabled = !this.game.canChangeFontSize(b.key, b.d);
     // 文字の大きさが変わるとワイプの割り振り（文字幅の比）も変わるので作り直す
     for (const v of this.lyricViews.values()) v.rebuild();
@@ -224,7 +238,7 @@ export class Screen {
     }
     for (const l of g.recentLyrics) {
       if (!this.lyricViews.has(l.key)) {
-        const v = new LyricView(l, () => g.settings.lyricFontSize);
+        const v = new LyricView(l, () => `bold ${g.settings.lyricFontSize}px ${fontFamily(g.settings.lyricFontFamily)}`);
         this.lyricViews.set(l.key, v);
         this.lyricsList.append(v.el);
       }
@@ -271,24 +285,25 @@ export class Screen {
 
   // ---- 部品 ----
 
-  private button(label: string, title: string, onClick: () => void, cls = ""): HTMLButtonElement {
+  private button(name: IconName, title: string, onClick: () => void, cls = ""): HTMLButtonElement {
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = label;
+    b.append(icon(name));
     b.title = title;
+    b.setAttribute("aria-label", title);
     if (cls) b.className = cls;
     b.addEventListener("click", onClick);
     return b;
   }
 
-  private toggle(label: string, title: string, key: "showNameEntryMessages" | "showPointMessages" | "showFilteredMessages") {
-    const b = this.button(label, title, () => this.game.updateSettings({ [key]: !this.game.settings[key] }));
+  private toggle(name: IconName, title: string, key: "showNameEntryMessages" | "showPointMessages" | "showFilteredMessages") {
+    const b = this.button(name, title, () => this.game.updateSettings({ [key]: !this.game.settings[key] }));
     this.toggles.push({ key, el: b });
     return b;
   }
 
   private fontButton(key: FontKey, d: number, cls = ""): HTMLButtonElement {
-    const b = this.button(d > 0 ? "▲" : "▼", d > 0 ? "フォントを大きく" : "フォントを小さく", () => this.game.changeFontSize(key, d), cls);
+    const b = this.button(d > 0 ? "fontUp" : "fontDown", d > 0 ? "文字を大きく" : "文字を小さく", () => this.game.changeFontSize(key, d), cls);
     this.fontButtons.push({ key, d, el: b });
     return b;
   }
@@ -323,7 +338,8 @@ class LyricView {
 
   constructor(
     private readonly lyric: RecentLyric,
-    private readonly fontSize: () => number,
+    /** 文字幅を測るフォント（canvas の font の書式） */
+    private readonly font: () => string,
   ) {
     this.el = document.createElement("div");
     this.el.className = "nt-lyric nt-shadow";
@@ -340,7 +356,7 @@ class LyricView {
       this.chars = [];
       return;
     }
-    const font = `bold ${this.fontSize()}px ${FONT_FAMILY}`;
+    const font = this.font();
     this.chars = wipeChars(line.textWithTimeTag, (c) => measure(c, font));
     this.spans = this.chars.map((c) => {
       const s = document.createElement("span");

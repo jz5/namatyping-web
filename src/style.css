@@ -1,10 +1,19 @@
 :root {
-  font-family: "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", system-ui, sans-serif;
-  font-size: 14px;
+  font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif;
+  font-size: 13px;
   color-scheme: light dark;
-  --bar: light-dark(#f3f3f3, #2a2a2a);
-  --line: light-dark(#ccc, #444);
-  --accent: #2b7cd3;
+  --ground: light-dark(#eef0f3, #16181b);
+  --bar: light-dark(#fff, #212428);
+  --line: light-dark(#d9dde3, #393e45);
+  --control: light-dark(#cfd5dc, #4a5059);
+  --hover: light-dark(#f2f4f7, #2c3036);
+  --text: light-dark(#1f2328, #e6e8eb);
+  --muted: light-dark(#59636e, #a3acb6);
+  --accent: #2563eb;
+  --accent-soft: light-dark(#e8effd, #1e2b4a);
+  --accent-text: light-dark(#1d4ed8, #8fb2ff);
+  --ok: light-dark(#15803d, #4ade80);
+  color: var(--text);
 }
 
 body {
@@ -12,6 +21,7 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  background: var(--ground);
 }
 body.dragging::after {
   content: "ここにフォルダかファイルをドロップして読み込みます";
@@ -21,17 +31,25 @@ body.dragging::after {
   place-items: center;
   font-size: 1.4rem;
   color: #fff;
-  background: #2b7cd3cc;
+  background: #2563ebcc;
   pointer-events: none;
   z-index: 100;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
-  padding: 6px 10px;
+  gap: 8px 10px;
+  padding: 8px 14px;
   background: var(--bar);
   border-bottom: 1px solid var(--line);
 }
@@ -41,55 +59,149 @@ body.dragging::after {
 .group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+}
+.sep {
+  width: 1px;
+  height: 24px;
+  background: var(--line);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.brand .icon {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
 }
 .account {
   margin-left: auto;
 }
+.help-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.help-link:hover {
+  text-decoration: underline;
+}
+.icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
 
 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
   font: inherit;
-  padding: 3px 10px;
+  color: var(--text);
+  background: var(--bar);
+  border: 1px solid var(--control);
+  border-radius: 7px;
+  white-space: nowrap;
   cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: var(--hover);
 }
 button:disabled {
   cursor: default;
+  opacity: 0.45;
 }
-button[aria-pressed="true"],
-button.active {
-  background: var(--accent);
+button.icon-only {
+  width: 32px;
+  padding: 0;
+}
+button.primary {
   color: #fff;
+  background: var(--accent);
   border-color: var(--accent);
+}
+button.primary:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+button.big {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+button[aria-pressed="true"] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: #93b4f5;
+}
+button[hidden] {
+  display: none;
 }
 input,
 select {
   font: inherit;
 }
+input:not([type]),
+input[type="text"],
+select {
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  color: var(--text);
+  background: var(--bar);
+  border: 1px solid var(--control);
+  border-radius: 7px;
+}
 #live-id {
-  width: 16em;
+  width: 13em;
 }
 #single-input,
 #test-input {
   flex: 1;
   min-width: 12em;
 }
+#account-status {
+  color: var(--muted);
+  white-space: nowrap;
+}
 
 main#stage {
   flex: 1;
   display: flex;
+  /* 幅が足りないときは操作パネルを画面の下に回す */
+  flex-wrap: wrap;
+  /* 画面より狭いときに左端が隠れないよう、safe を付ける */
+  justify-content: safe center;
+  align-items: safe center;
+  gap: 12px;
   padding: 10px;
   overflow: auto;
-  background: light-dark(#ddd, #111);
+  background: var(--ground);
 }
-/* 画面より狭いときに左端が隠れないよう、margin: auto で中央に置く */
 #screen-home {
   display: flex;
-  margin: auto;
+  flex: none;
 }
 #popped {
   display: none;
-  margin: auto;
+  width: 560px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 48px 24px;
   text-align: center;
+  color: var(--muted);
+  border: 2px dashed var(--control);
+  border-radius: 10px;
 }
 #stage.popped #screen-home {
   display: none;
@@ -98,17 +210,89 @@ main#stage {
   display: block;
 }
 
+/* ---- 操作パネル ---- */
+#control-panel {
+  flex: none;
+  width: 230px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#control-panel[hidden] {
+  display: none;
+}
+#control-panel h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+#control-panel header p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+#control-panel section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+#control-panel h3 {
+  font-size: 0.85rem;
+  margin: 0;
+  color: var(--muted);
+}
+.cp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.cp-label {
+  width: 2.8em;
+}
+.cp-value {
+  min-width: 2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cp-end {
+  margin-left: auto;
+}
+
 #controls {
   border-top: 1px solid var(--line);
   border-bottom: 0;
 }
+#conn-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#conn-state .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#conn-state.on {
+  color: var(--ok);
+}
 #time {
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 #status {
   flex: 1;
   min-width: 10em;
-  color: light-dark(#333, #ccc);
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -116,8 +300,10 @@ main#stage {
 
 /* ---- ダイアログ ---- */
 dialog {
+  color: var(--text);
+  background: var(--bar);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 10px;
   padding: 16px 20px;
   max-width: min(560px, 92vw);
 }
@@ -150,8 +336,16 @@ dialog .buttons {
   align-items: center;
   gap: 6px;
 }
+.fonts {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 12px 8px;
+}
+.fonts .field.row > input {
+  flex: 1;
+}
 .field small {
-  color: GrayText;
+  color: var(--muted);
 }
 .choose-list {
   display: flex;
@@ -162,6 +356,32 @@ dialog .buttons {
   text-align: left;
 }
 
+.publish {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--ground);
+  border-radius: 8px;
+}
+.publish small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.publish small.error {
+  color: light-dark(#b91c1c, #f87171);
+}
+#publish-url:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#publish-link {
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
 .results {
   display: grid;
   grid-template-columns: 3fr 2fr;
@@ -202,7 +422,7 @@ tr.rating-good td:nth-child(2) {
   color: #080;
 }
 tr.rating-skip td:nth-child(2) {
-  color: GrayText;
+  color: var(--muted);
 }
 #lyrics-text {
   max-height: 60vh;
@@ -211,4 +431,12 @@ tr.rating-skip td:nth-child(2) {
   padding: 8px;
   border: 1px solid var(--line);
   min-width: 20em;
+}
+.field.row > #size {
+  display: inline-block;
+  width: 9em;
+  margin-top: 0;
+}
+.field.row > label {
+  white-space: nowrap;
 }

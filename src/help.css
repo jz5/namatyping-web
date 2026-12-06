@@ -1,0 +1,64 @@
+:root {
+  font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  color-scheme: light dark;
+  --line: light-dark(#d9dde3, #3a3f46);
+  --muted: light-dark(#59636e, #a8b0b9);
+  --head: light-dark(#f3f5f7, #24282d);
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+
+.back {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 16px;
+}
+
+h2 {
+  font-size: 1.2rem;
+  margin: 40px 0 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* 狭い画面では表を横にスクロールする */
+table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: var(--head);
+  white-space: nowrap;
+}
+
+td:first-child {
+  min-width: 9em;
+}
+
+li {
+  margin: 4px 0;
+}

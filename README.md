@@ -26,6 +26,8 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 
 ### Windows 版との違い
 
+利用者向けの説明は `play/help.html`（<https://namatyping.pronama.jp/play/help.html>）にまとめています。
+
 | 項目 | Windows 版 | Web 版 |
 |---|---|---|
 | 曲の読み込み | XML・LRC を選ぶ | フォルダを選ぶ、ファイル一式を選ぶ、ドロップする |
@@ -47,6 +49,7 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 | 番組の WebSocket（`startWatching` → `messageServer`） | ブラウザから直接接続 |
 | OAuth API で WebSocket の接続先を取る（`wsendpoint`） | Worker（`/play/api/wsendpoint`） |
 | コメントの取得（NDGR メッセージサーバー `mpn.live.nicovideo.jp`） | Worker が中身に触れずに素通し（`/play/api/mpn`）。protobuf の解釈はブラウザ |
+| 採点結果の公開（`/play/api/results`・`/play/r/<ID>`） | Worker。KV（`RESULTS`）に 30 日保存。ログインした人だけが公開でき、1 人 1 日 50 回まで。打った言葉は送らない（歌詞をサーバーに置かないため）。代わりに歌詞の何行目・何語目かと時間を送る |
 | ニコニコ OAuth（ログイン・トークン更新） | Worker（`/play/login`・`/oauth`） |
 
 ### ソースの構成
@@ -59,6 +62,9 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 | `src/core/settings.ts` | 設定と既定値 | My.Settings |
 | `src/screen.ts` | 配信用の画面 | ScreenControl.xaml |
 | `src/broadcast.ts` | 配信用ウィンドウ | （Web 版で追加） |
+| `src/controlPanel.ts` | 操作パネル（画面の操作ボタンを横に常に出す） | （Web 版で追加） |
+| `src/icons.ts` | アイコン | Fugue Icons の代わり |
+| `src/results.ts`・`worker/results.ts` | 採点結果の公開ページと、その保存（KV、30 日で消える） | （Web 版で追加） |
 | `src/main.ts` | 操作画面 | ScreenWindow.xaml、ConsoleWindow.xaml、ScoringResultWindow.xaml、LyricWindow.xaml |
 | `src/replgen.ts` | 置換ファイルの生成 | ReplacementWordsGenerator.vb |
 | `src/nicolive.ts` | コメントの受信 | NamaTyping.NicoVideo |

@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { Game, type Player } from "../src/core/game";
+import { Game, Rating, type Player } from "../src/core/game";
 import { loadLyrics } from "../src/core/lyrics";
 import { sourceFromFiles } from "../src/core/files";
 
@@ -73,8 +73,9 @@ describe.skipIf(cases.length === 0)("Windows 版との突き合わせ", () => {
         Results: u.scoringResults.map((r) => ({
           Rating: r.rating,
           Text: r.text ?? null,
-          LineIndex: r.lineIndex ?? 0,
-          WordIndex: r.wordIndex ?? 0,
+          // Skip と None の位置は Web 版で足したもの。VB 版には無いので比べない
+          LineIndex: r.rating === Rating.Great || r.rating === Rating.Good ? r.lineIndex : 0,
+          WordIndex: r.rating === Rating.Great || r.rating === Rating.Good ? r.wordIndex : 0,
           CommentNo: r.commentNo ?? 0,
         })),
       }));

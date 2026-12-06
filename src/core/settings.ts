@@ -27,6 +27,12 @@ export interface Settings {
   liveProgramId: string;
   showSinglePlayBar: boolean;
   showTestBar: boolean;
+  /** ログ・歌詞・ランキングのフォント（空なら既定。Web 版で追加） */
+  messageFontFamily: string;
+  lyricFontFamily: string;
+  rankingFontFamily: string;
+  /** 画面の操作ボタンを、画面の上（マウスを乗せたとき）ではなく横のパネルに出す（Web 版で追加） */
+  showControlPanel: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,6 +56,10 @@ export const DEFAULT_SETTINGS: Settings = {
   liveProgramId: "",
   showSinglePlayBar: false,
   showTestBar: false,
+  showControlPanel: false,
+  messageFontFamily: "",
+  lyricFontFamily: "",
+  rankingFontFamily: "",
 };
 
 export const LIMITS = {

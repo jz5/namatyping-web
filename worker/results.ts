@@ -1,0 +1,193 @@
+/**
+ * 採点結果の公開（Web 版で追加）
+ *
+ * 配信者が曲の終了後に採点結果を公開すると、参加者が見られるページ（/play/r/<ID>）ができる。
+ * 結果は KV に保存し、30 日で消える。公開できるのはニコニコにログインしている人だけ。
+ * 公開する内容は名前（参加者がコメントで付けたもの）と得点・判定の履歴だけで、ユーザー ID は含めない。
+ * 打った言葉も含めない。Great の言葉を並べると歌詞になり、歌詞をこのサーバーで公開することになるため。
+ * 代わりに、歌詞の何行目・何語目か（0 から数える）と、その行の時間を持つ。
+ *
+ *   POST   /play/api/results        … 公開する（ログインが必要）
+ *   GET    /play/api/results/<ID>   … 公開した結果
+ *   DELETE /play/api/results/<ID>   … 公開をやめる（公開した本人だけ）
+ *   GET    /play/r/<ID>             … 結果のページ（静的ファイル results.html を返す）
+ */
+import { readSession, type Env } from "./auth";
+
+export interface ResultsEnv extends Env {
+  RESULTS: KVNamespace;
+  ASSETS: Fetcher;
+}
+
+/** 公開した結果（参加者が見るデータ） */
+export interface PublishedResults {
+  title: string;
+  playedAt: string;
+  ranking: {
+    rank: number | null;
+    name: string;
+    score: number;
+    previousRank: number | null;
+    totalScore: number;
+    results: Verdict[];
+  }[];
+}
+
+/** 判定 1 つ。line / word は、Great・Good は当たった単語、Skip は飛ばした最初の単語、None は次に打つはずだった単語 */
+export interface Verdict {
+  no: number | null;
+  rating: string;
+  line: number | null;
+  word: number | null;
+  /** Skip で飛ばした単語の数 */
+  count: number | null;
+  /** その行が出る曲の中の時間（秒） */
+  time: number | null;
+}
+
+interface Stored {
+  owner: string;
+  createdAt: string;
+  expiresAt: string;
+  data: PublishedResults;
+}
+
+const TTL_SECONDS = 60 * 60 * 24 * 30;
+const MAX_BYTES = 512 * 1024;
+const MAX_USERS = 1000;
+const MAX_RESULTS_PER_USER = 1000;
+/** 1 人が 1 日に公開できる回数 */
+const DAILY_LIMIT = 50;
+const RATINGS = new Set(["None", "Great", "Good", "Skip"]);
+export const RESULT_ID = /^[A-Za-z0-9]{10}$/;
+
+export async function publish(request: Request, env: ResultsEnv): Promise<Response> {
+  const url = new URL(request.url);
+  // 他のサイトからの送信を断る（Cookie を使うため）
+  if (request.headers.get("Origin") !== url.origin) return error(403, "送信元が正しくありません");
+  const session = await readSession(request, env);
+  if (!session) return error(401, "公開するには、ニコニコにログインしてください");
+
+  const body = await request.text();
+  if (new TextEncoder().encode(body).length > MAX_BYTES) return error(413, "採点結果が大きすぎます");
+  let data: PublishedResults;
+  try {
+    data = sanitize(JSON.parse(body));
+  } catch (e) {
+    return error(400, e instanceof Error ? e.message : "採点結果の形式が正しくありません");
+  }
+
+  const day = new Date().toISOString().slice(0, 10);
+  const rateKey = `rate:${session.userId}:${day}`;
+  const count = Number((await env.RESULTS.get(rateKey)) ?? 0);
+  if (count >= DAILY_LIMIT) return error(429, `公開できるのは 1 日 ${DAILY_LIMIT} 回までです`);
+  await env.RESULTS.put(rateKey, String(count + 1), { expirationTtl: 60 * 60 * 48 });
+
+  const id = randomId();
+  const now = new Date();
+  const stored: Stored = {
+    owner: session.userId,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + TTL_SECONDS * 1000).toISOString(),
+    data,
+  };
+  await env.RESULTS.put(`results:${id}`, JSON.stringify(stored), { expirationTtl: TTL_SECONDS });
+  return Response.json(
+    { id, url: `${url.origin}/play/r/${id}`, expiresAt: stored.expiresAt },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+export async function get(id: string, env: ResultsEnv): Promise<Response> {
+  const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json");
+  if (!stored) return error(404, "採点結果が見つかりません（公開をやめたか、期限が過ぎました）");
+  return Response.json(
+    { ...stored.data, createdAt: stored.createdAt, expiresAt: stored.expiresAt },
+    { headers: { "Cache-Control": "public, max-age=60" } },
+  );
+}
+
+export async function remove(request: Request, id: string, env: ResultsEnv): Promise<Response> {
+  const url = new URL(request.url);
+  if (request.headers.get("Origin") !== url.origin) return error(403, "送信元が正しくありません");
+  const session = await readSession(request, env);
+  if (!session) return error(401, "ログインしてください");
+  const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json");
+  if (!stored) return new Response(null, { status: 204 });
+  if (stored.owner !== session.userId) return error(403, "公開した本人だけが取り消せます");
+  await env.RESULTS.delete(`results:${id}`);
+  return new Response(null, { status: 204 });
+}
+
+/** 結果のページ。中身は results.html がブラウザで /play/api/results/<ID> から読む */
+export function page(request: Request, env: ResultsEnv): Promise<Response> {
+  return env.ASSETS.fetch(new Request(new URL("/play/results", request.url)));
+}
+
+/** 受け取った JSON から、決めた項目だけを取り出す（余計なものは保存しない） */
+function sanitize(v: unknown): PublishedResults {
+  const o = obj(v);
+  const ranking = arr(o.ranking, MAX_USERS).map((u) => {
+    const r = obj(u);
+    return {
+      rank: intOrNull(r.rank),
+      name: str(r.name, 100),
+      score: int(r.score),
+      previousRank: intOrNull(r.previousRank),
+      totalScore: int(r.totalScore),
+      results: arr(r.results, MAX_RESULTS_PER_USER).map((x) => {
+        const e = obj(x);
+        const rating = str(e.rating, 10);
+        if (!RATINGS.has(rating)) throw new Error("判定の値が正しくありません");
+        return {
+          no: intOrNull(e.no),
+          rating,
+          line: intOrNull(e.line),
+          word: intOrNull(e.word),
+          count: intOrNull(e.count),
+          time: secondsOrNull(e.time),
+        };
+      }),
+    };
+  });
+  if (ranking.length === 0) throw new Error("ランキングが空です");
+  const playedAt = str(o.playedAt, 40);
+  if (Number.isNaN(Date.parse(playedAt))) throw new Error("日時が正しくありません");
+  return { title: str(o.title, 200), playedAt, ranking };
+}
+
+function obj(v: unknown): Record<string, unknown> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("採点結果の形式が正しくありません");
+  return v as Record<string, unknown>;
+}
+function arr(v: unknown, max: number): unknown[] {
+  if (!Array.isArray(v) || v.length > max) throw new Error("採点結果の形式が正しくありません");
+  return v;
+}
+function str(v: unknown, max: number): string {
+  if (typeof v !== "string") throw new Error("採点結果の形式が正しくありません");
+  return v.slice(0, max);
+}
+function int(v: unknown): number {
+  if (!Number.isSafeInteger(v)) throw new Error("数値が正しくありません");
+  return v as number;
+}
+function intOrNull(v: unknown): number | null {
+  return v === null || v === undefined ? null : int(v);
+}
+function secondsOrNull(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 24 * 60 * 60) throw new Error("時間が正しくありません");
+  return Math.round(v * 10) / 10;
+}
+
+function randomId(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  // 62 で割った余りの偏りは小さいので気にしない（推測されにくければよい）
+  return [...bytes].map((b) => chars[b % 62]).join("");
+}
+
+function error(status: number, message: string): Response {
+  return Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+}

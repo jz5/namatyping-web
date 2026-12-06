@@ -13,6 +13,10 @@
     // ニコニコ OAuth のクライアント ID（デスクトップ版と同じクライアント。公開情報）
     "NICO_CLIENT_ID": "RboXmaeLtbjxWDSw"
   },
+  // 公開した採点結果（30 日で消える）。id は初回のデプロイで作る
+  "kv_namespaces": [{ "binding": "RESULTS", "id": "c3711054b4b04f7f9db350076cf7eda8" }],
+  // 結果のページ（/play/r/<ID>）で results.html を返すのに使う
+  "assets": { "binding": "ASSETS" },
   // NICO_CLIENT_SECRET は `wrangler secret put NICO_CLIENT_SECRET` で登録する
   "observability": { "enabled": true }
 }

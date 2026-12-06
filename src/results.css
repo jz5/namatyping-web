@@ -1,0 +1,130 @@
+:root {
+  font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  color-scheme: light dark;
+  --ground: light-dark(#eef0f3, #16181b);
+  --card: light-dark(#fff, #212428);
+  --line: light-dark(#d9dde3, #393e45);
+  --text: light-dark(#1f2328, #e6e8eb);
+  --muted: light-dark(#59636e, #a3acb6);
+  --accent-text: light-dark(#1d4ed8, #8fb2ff);
+  --accent-soft: light-dark(#e8effd, #1e2b4a);
+  color: var(--text);
+  background: var(--ground);
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+
+.app {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+h1 {
+  margin: 2px 0 4px;
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+h2 {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+}
+.meta,
+.hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+section {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+section[hidden] {
+  display: none;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+th {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+td button {
+  padding: 4px 0;
+  font: inherit;
+  color: var(--accent-text);
+  background: none;
+  border: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+td button:hover {
+  text-decoration: underline;
+}
+tr[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+tr.rating-great td:nth-child(2) {
+  color: light-dark(#c2410c, #fb923c);
+  font-weight: 700;
+}
+tr.rating-good td:nth-child(2) {
+  color: light-dark(#15803d, #4ade80);
+  font-weight: 700;
+}
+tr.rating-none td:nth-child(2) {
+  color: light-dark(#b91c1c, #f87171);
+  font-weight: 700;
+}
+tr.rating-skip td {
+  color: var(--muted);
+}
+
+footer {
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+footer p {
+  margin: 4px 0;
+}
+footer a {
+  color: var(--accent-text);
+}
+
+#ranking td:nth-child(2) {
+  min-width: 7em;
+  white-space: normal;
+}

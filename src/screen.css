@@ -76,6 +76,7 @@
   padding: 5px 10px;
 }
 .nt-message {
+  font-family: var(--message-font);
   font-size: var(--message-size);
   font-weight: bold;
   overflow-wrap: anywhere;
@@ -106,35 +107,54 @@
   align-items: stretch;
   gap: 1px;
   padding: 2px;
-  background: #fffc;
-  border-radius: 3px;
+  background: rgb(20 22 26 / 0.8);
+  border-radius: 5px;
   z-index: 2;
 }
 .nt-area:hover > .nt-toolbar {
   display: flex;
 }
+/* 操作パネルを出しているときは、画面の上にボタンを出さない（配信に映さない） */
+.nt-no-toolbars .nt-area:hover > .nt-toolbar {
+  display: none;
+}
 .nt-toolbar button,
 .nt-toolbar select {
+  display: grid;
+  place-items: center;
   font: 11px/1 system-ui, sans-serif;
   min-width: 22px;
-  height: 20px;
-  padding: 0 3px;
-  color: #000;
-  background: #eee;
-  border: 1px solid #999;
-  border-radius: 2px;
+  height: 22px;
+  padding: 0 2px;
+  color: #e9ecef;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
   cursor: pointer;
 }
+.nt-toolbar select {
+  background: rgb(255 255 255 / 0.12);
+}
+.nt-toolbar select option {
+  color: #000;
+}
+.nt-toolbar button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+.nt-toolbar .icon {
+  width: 15px;
+  height: 15px;
+}
 .nt-toolbar button:disabled {
-  opacity: 0.4;
+  opacity: 0.35;
   cursor: default;
 }
 .nt-toolbar button.nt-on {
-  background: #9cf;
-  border-color: #369;
+  color: #fff;
+  background: rgb(96 140 255 / 0.55);
 }
 .nt-toolbar .nt-gap {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .nt-splitter {
@@ -191,6 +211,7 @@
 }
 .nt-lyric {
   width: 630px;
+  font-family: var(--lyric-font);
   font-size: var(--lyric-size);
   font-weight: bold;
   white-space: pre-wrap;
@@ -230,6 +251,7 @@
   display: flex;
   gap: 5px;
   align-items: baseline;
+  font-family: var(--ranking-font);
   font-size: var(--ranking-size);
   font-weight: bold;
 }

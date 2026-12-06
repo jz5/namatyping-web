@@ -101,6 +101,23 @@ describe("採点とランキング", () => {
     expect(game.messages).toContain("3: Good! あい かたかな");
   });
 
+  it("飛ばした単語と外れたコメントに、歌詞の場所を記録する（Web 版で追加）", () => {
+    const { game, player } = setup();
+    game.play();
+    player.position = 3.5;
+    game.tick();
+    game.receiveComment({ no: 1, userId: "a", content: "xyz", source: ChatSource.General });
+    game.receiveComment({ no: 2, userId: "a", content: "かたかな", source: ChatSource.General });
+    const user = game.members.get("a")!;
+    expect(user.scoringResults).toEqual([
+      // 外れ：次に打つはずだったのは 1 行目の 1 語目
+      { text: "XYZ", rating: Rating.None, commentNo: 1, lineIndex: 0, wordIndex: 0 },
+      // 1 行目を全部（HELLO WORLDS ABC123 の 3 語）飛ばして 2 行目へ
+      { rating: Rating.Skip, lineIndex: 0, wordIndex: 0, skipCount: 3 },
+      { lineIndex: 1, wordIndex: 0, text: "かたかな", rating: Rating.Good, commentNo: 2 },
+    ]);
+  });
+
   it("終了するとランキングを下位から 1 秒ごとに出す", () => {
     const { game, player } = setup();
     let t = 0;

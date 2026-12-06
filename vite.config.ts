@@ -29,6 +29,11 @@ export default defineConfig({
   plugins: [testData(), cloudflare()],
   build: {
     assetsDir: "play/assets",
-    rollupOptions: { input: "play/index.html" },
+  },
+  // 入力のページはブラウザ向けのビルドだけに指定する（Worker のビルドに渡すと Cloudflare のプラグインが失敗する）
+  environments: {
+    client: {
+      build: { rollupOptions: { input: { index: "play/index.html", help: "play/help.html", results: "play/results.html" } } },
+    },
   },
 });

@@ -5,6 +5,8 @@ import "./style.css";
 import "./screen.css";
 import { fetchMe, logout, startLogin } from "./auth";
 import { BroadcastWindow, pipSupported, type BroadcastKind } from "./broadcast";
+import { ControlPanel } from "./controlPanel";
+import { applyIcons } from "./icons";
 import { sourceFromDirectory, sourceFromFiles, readText, type FileSource } from "./core/files";
 import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
 import { findCandidates, loadLyrics, readLyricsFiles, type Lyrics } from "./core/lyrics";
@@ -15,6 +17,8 @@ import { MediaPlayer } from "./player";
 import { Screen } from "./screen";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+applyIcons(document);
 
 // ---- 状態 ----
 
@@ -43,6 +47,7 @@ const broadcast = new BroadcastWindow(screen, screenHome, mountScreen, (open) =>
 });
 
 let receiver: CommentReceiver | null = null;
+let connectedProgram = ""; // 接続中の番組 ID（表示用）
 let connecting = false;
 let loggedIn = false;
 let injectedNo = -1; // 入力したコメントの番号（負の数で減らしていく）
@@ -122,6 +127,7 @@ async function connect(): Promise<void> {
       onConnectionChange: (connected) => {
         game.setConnected(connected);
         if (connected) {
+          connectedProgram = lv;
           game.setStatus(`接続しました: ${lv}`);
         } else if (receiver === r) {
           receiver = null;
@@ -171,6 +177,7 @@ async function renderAuth(): Promise<void> {
     loggedIn = false;
     $("account-status").textContent = "ログイン状態を確認できません";
   } finally {
+    $("account-status").hidden = !loggedIn;
     $("login").hidden = loggedIn;
     $("logout").hidden = !loggedIn;
   }
@@ -411,11 +418,13 @@ function setSpeed(v: number): void {
 
 // ---- ツールバーの切り替え ----
 
-function bindToggle(buttonId: string, key: "showSinglePlayBar" | "showTestBar"): void {
+function bindToggle(buttonId: string, key: "showSinglePlayBar" | "showTestBar" | "showControlPanel"): void {
   $(buttonId).addEventListener("click", () => game.updateSettings({ [key]: !game.settings[key] }));
 }
 bindToggle("toggle-single", "showSinglePlayBar");
 bindToggle("toggle-test", "showTestBar");
+bindToggle("toggle-panel", "showControlPanel");
+new ControlPanel(game, $("control-panel"));
 
 // ---- 画面の大きさ・表示方法 ----
 
@@ -460,6 +469,45 @@ function fillSettingsForm(): void {
   f["showTimeOnLyricsGrid"].checked = s.showTimeOnLyricsGrid;
   f["singlePlayTextBoxFontSize"].value = String(s.singlePlayTextBoxFontSize);
   f["separateMedia"].checked = s.separateMedia;
+  f["messageFontFamily"].value = s.messageFontFamily;
+  f["lyricFontFamily"].value = s.lyricFontFamily;
+  f["rankingFontFamily"].value = s.rankingFontFamily;
+}
+
+// フォントの候補。Chrome・Edge では、パソコンに入っているフォントの一覧も出せる（Local Font Access API。初回は許可を求められる）
+const COMMON_FONTS = [
+  "Yu Gothic UI",
+  "Yu Gothic",
+  "Meiryo UI",
+  "Meiryo",
+  "BIZ UDPGothic",
+  "BIZ UDPMincho",
+  "MS PGothic",
+  "UD Digi Kyokasho NP-B",
+  "Hiragino Sans",
+  "Hiragino Maru Gothic ProN",
+  "Hiragino Mincho ProN",
+  "Noto Sans JP",
+  "Noto Serif JP",
+];
+function setFontList(names: Iterable<string>): void {
+  $("font-list").replaceChildren(...[...new Set(names)].map((n) => new Option(n)));
+}
+setFontList(COMMON_FONTS);
+{
+  const w = window as Window & { queryLocalFonts?: () => Promise<{ family: string }[]> };
+  const button = $<HTMLButtonElement>("load-fonts");
+  button.hidden = !w.queryLocalFonts;
+  button.addEventListener("click", async () => {
+    try {
+      const fonts = await w.queryLocalFonts!();
+      const families = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b, "ja"));
+      setFontList(families);
+      $("font-note").textContent = `${families.length} 個のフォントを候補に出しました。入力欄をクリックすると選べます。`;
+    } catch {
+      $("font-note").textContent = "フォントの一覧を読めませんでした（ブラウザの許可が必要です）。名前を直接入れてください。";
+    }
+  });
 }
 {
   const sel = settingsForm.elements.namedItem("singlePlayTextBoxFontSize") as HTMLSelectElement;
@@ -467,6 +515,7 @@ function fillSettingsForm(): void {
 }
 settingsForm.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
+  if (!t.name) return; // 名前のない欄（画面の大きさなど）は個別に扱う
   const v: unknown =
     t.type === "checkbox" ? t.checked : t.type === "range" || t.tagName === "SELECT" ? Number(t.value) : t.value;
   game.updateSettings({ [t.name]: v } as Partial<Settings>);
@@ -514,13 +563,125 @@ function renderResults(): void {
   );
 }
 game.on("ranking", () => {
-  if ($<HTMLDialogElement>("results-dialog").open) renderResults();
+  if ($<HTMLDialogElement>("results-dialog").open) {
+    renderResults();
+    renderPublish();
+  }
 });
 $("results").addEventListener("click", () => {
   selectedUser = null;
   renderResults();
+  renderPublish();
+  if (!published) {
+    $("publish-note").textContent = PUBLISH_NOTE;
+    $("publish-note").classList.remove("error");
+  }
   $<HTMLDialogElement>("results-dialog").showModal();
 });
+// ---- 採点結果の公開（Web 版で追加） ----
+
+let published: { id: string; url: string } | null = null;
+const PUBLISH_NOTE = $("publish-note").textContent ?? "";
+/** 公開の結果を知らせる。ダイアログの下のステータスバーは見えないので、ダイアログの中にも出す */
+function publishMessage(message: string, isError = false): void {
+  game.setStatus(message);
+  $("publish-note").textContent = message;
+  $("publish-note").classList.toggle("error", isError);
+}
+let playedAt = new Date();
+game.on("state", () => {
+  // 新しく曲を始めたら、前の曲の公開状態は表示しない
+  if (game.playing && published) {
+    published = null;
+    renderPublish();
+  }
+  if (game.playing) playedAt = new Date();
+});
+
+function renderPublish(): void {
+  const canPublish = !game.playing && game.rankedUsers.length > 0;
+  $<HTMLButtonElement>("publish-results").disabled = !canPublish || !!published;
+  $("publish-url").hidden = !published;
+  const link = $<HTMLAnchorElement>("publish-link");
+  link.href = published?.url ?? "";
+  link.textContent = published?.url ?? "";
+}
+
+/** 歌詞の行が出る、曲の中の時間（秒） */
+function lineTime(lineIndex: number | undefined): number | null {
+  const lyrics = game.lyrics;
+  const line = lineIndex === undefined ? undefined : lyrics?.lines[lineIndex];
+  return line && lyrics ? Math.max(0, Math.round((line.timePosition + lyrics.offset) * 10) / 10) : null;
+}
+
+async function publishResults(): Promise<void> {
+  if (!loggedIn) {
+    publishMessage("採点結果を公開するには、ニコニコにログインしてください", true);
+    return;
+  }
+  const data = {
+    title: game.lyricTitle,
+    playedAt: playedAt.toISOString(),
+    ranking: game.rankedUsers.map((u) => ({
+      rank: u.rank,
+      name: u.name,
+      score: u.score,
+      previousRank: u.previousRank,
+      totalScore: u.totalScore,
+      // 打った言葉は送らない（歌詞をサーバーに置かないため）。代わりに歌詞の何行目・何語目か、その行の時間を送る
+      results: u.scoringResults.map((r) => ({
+        no: r.commentNo ?? null,
+        rating: r.rating,
+        line: r.lineIndex ?? null,
+        word: r.wordIndex ?? null,
+        count: r.skipCount ?? null,
+        time: lineTime(r.lineIndex),
+      })),
+    })),
+  };
+  $<HTMLButtonElement>("publish-results").disabled = true;
+  try {
+    const res = await fetch("/play/api/results", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: string; url?: string; error?: string };
+    if (!res.ok || !body.id || !body.url) throw new Error(body.error ?? `公開できませんでした（${res.status}）`);
+    published = { id: body.id, url: body.url };
+    publishMessage("採点結果を公開しました。この URL を参加者に知らせてください（30 日で消えます）");
+  } catch (e) {
+    publishMessage(e instanceof Error ? e.message : String(e), true);
+  } finally {
+    renderPublish();
+  }
+}
+
+async function unpublishResults(): Promise<void> {
+  if (!published) return;
+  const res = await fetch(`/play/api/results/${published.id}`, { method: "DELETE" }).catch(() => null);
+  if (res?.ok) {
+    published = null;
+    publishMessage("採点結果の公開をやめました");
+  } else {
+    const body = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {};
+    publishMessage(body.error ?? "公開をやめられませんでした", true);
+  }
+  renderPublish();
+}
+
+$("publish-results").addEventListener("click", () => void publishResults());
+$("unpublish-results").addEventListener("click", () => void unpublishResults());
+$("copy-publish-url").addEventListener("click", async () => {
+  if (!published) return;
+  try {
+    await navigator.clipboard.writeText(published.url);
+    publishMessage("URL をコピーしました");
+  } catch {
+    publishMessage("クリップボードへのコピーに失敗しました", true);
+  }
+});
+
 $("copy-results").addEventListener("click", async () => {
   const text = game.rankedUsers.map((u) => `${u.rank ?? ""}\t${u.score}\t${u.name}\t${u.id}\r\n`).join("");
   try {
@@ -576,15 +737,19 @@ $<HTMLInputElement>("gen-input").addEventListener("change", async (e) => {
 function renderButtons(): void {
   const set = (id: string, enabled: boolean) => ($<HTMLButtonElement>(id).disabled = !enabled);
   set("connect", !!liveIdInput.value.trim() && !receiver && !connecting);
-  set("disconnect", !!receiver);
+  $("connect").hidden = !!receiver;
+  $("disconnect").hidden = !receiver;
+  const connected = !!receiver && game.connected;
+  $("conn-state").classList.toggle("on", connected);
+  $("conn-text").textContent = connected ? `接続中: ${connectedProgram}` : connecting ? "接続しています…" : "未接続";
   set("open", !game.playing);
   set("open-files", !game.playing);
   set("play", game.canPlay && player.hasAudio);
   set("stop", game.playing);
   set("show-lyrics", game.loaded);
   liveIdInput.disabled = connecting;
-  $("popout").classList.toggle("active", broadcast.isOpen && broadcast.currentKind === "popup");
-  $("pip").classList.toggle("active", broadcast.isOpen && broadcast.currentKind === "pip");
+  $("popout").setAttribute("aria-pressed", String(broadcast.isOpen && broadcast.currentKind === "popup"));
+  $("pip").setAttribute("aria-pressed", String(broadcast.isOpen && broadcast.currentKind === "pip"));
 }
 
 function renderSettings(): void {
@@ -593,6 +758,7 @@ function renderSettings(): void {
   $("test-bar").hidden = !s.showTestBar;
   $("toggle-single").setAttribute("aria-pressed", String(s.showSinglePlayBar));
   $("toggle-test").setAttribute("aria-pressed", String(s.showTestBar));
+  $("toggle-panel").setAttribute("aria-pressed", String(s.showControlPanel));
   $("single-input").style.fontSize = `${s.singlePlayTextBoxFontSize}px`;
   if (document.activeElement !== sizeInput) sizeInput.value = `${s.windowWidth}×${s.windowHeight}`;
   $<HTMLSelectElement>("stretch").value = s.mediaStretch;
