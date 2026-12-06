@@ -55,7 +55,23 @@ export interface Callbacks {
   onStats(s: Stats): void;
   /** メッセージサーバーから受信できた／切れた */
   onConnectionChange?(connected: boolean): void;
+  /** 一時的な切断から自動再接続を試みている（attempt は 1 から） */
+  onReconnecting?(attempt: number, maxAttempts: number): void;
 }
+
+export interface ReconnectOptions {
+  /** 再接続用の WebSocket URL を取り直す（wsendpoint の再取得） */
+  getUrl: () => Promise<string>;
+  /** 再接続を試みる最大回数（既定 5） */
+  maxAttempts?: number;
+  /** 最初の待ち時間（ミリ秒。既定 2000、指数バックオフで最大 30 秒） */
+  baseDelayMs?: number;
+}
+
+/** 番組が終わった・権限がないなど、再接続しても回復しないエラーコード */
+const TERMINAL_ERROR_CODES = new Set(["PROGRAM_ENDED", "PROGRAM_NOT_BEGUN", "NO_PERMISSION"]);
+/** WebSocket の disconnect.reason のうち、再接続しないもの */
+const TERMINAL_DISCONNECT_REASONS = new Set(["END_PROGRAM", "MIGRATED", "SERVICE_TEMPORARILY_UNAVAILABLE"]);
 
 /** wsendpoint・WebSocket のエラー。code はニコ生のエラーコード（PROGRAM_NOT_BEGUN など） */
 export class NicoliveError extends Error {
@@ -86,25 +102,38 @@ export async function fetchWebSocketUrl(programId: string): Promise<string> {
 export class CommentReceiver {
   private ws: WebSocket | null = null;
   private abort = new AbortController();
+  /** view / segment のストリームだけを止める（再接続時に作り直す） */
+  private viewAbort = new AbortController();
   private seenSegments = new Set<string>();
   private seenMessages = new Set<string>();
   private keepSeatTimer: number | undefined;
   private connected = false;
+  private reconnectOpts: ReconnectOptions | null = null;
+  private reconnecting = false;
+  private programEnded = false;
   /** 放送者のユーザー ID。一致するコメントを放送者のコメントとして扱う */
   broadcasterId = "";
   readonly stats: Stats = { viewRequests: 0, segments: 0, retries: 0, comments: 0, duplicates: 0 };
 
   constructor(private readonly cb: Callbacks) {}
 
-  async start(webSocketUrl: string): Promise<void> {
+  async start(webSocketUrl: string, reconnect?: ReconnectOptions): Promise<void> {
     if (!webSocketUrl) throw new Error("webSocketUrl が空です（番組が放送中でない可能性があります）");
-    const viewUri = await this.openWebSocket(webSocketUrl);
+    this.reconnectOpts = reconnect ?? null;
+    this.programEnded = false;
+    const viewUri = await this.openWebSocket(webSocketUrl, false);
     this.cb.onLog(`viewUri: ${viewUri.slice(0, 60)}…`);
-    void this.pollView(viewUri);
+    void this.pollView(viewUri, this.viewAbort.signal);
+  }
+
+  get isReconnecting(): boolean {
+    return this.reconnecting;
   }
 
   stop(): void {
+    this.reconnecting = false;
     this.abort.abort();
+    this.viewAbort.abort();
     clearInterval(this.keepSeatTimer);
     const ws = this.ws;
     this.ws = null;
@@ -119,62 +148,145 @@ export class CommentReceiver {
   }
 
   /** 番組の WebSocket に接続し、messageServer の viewUri を返す。接続は座席維持のため開いたままにする。 */
-  private openWebSocket(url: string): Promise<string> {
+  private openWebSocket(url: string, isReconnect: boolean): Promise<string> {
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (uri: string) => {
+        if (settled) return;
+        settled = true;
+        resolve(uri);
+      };
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
       const ws = new WebSocket(url);
       this.ws = ws;
       ws.onopen = () => {
-        this.cb.onLog("WebSocket 接続");
-        ws.send(JSON.stringify({ type: "startWatching", data: { reconnect: false } }));
+        this.cb.onLog(isReconnect ? "WebSocket 再接続" : "WebSocket 接続");
+        ws.send(JSON.stringify({ type: "startWatching", data: { reconnect: isReconnect } }));
       };
       ws.onmessage = (e) => {
-        const msg = JSON.parse(e.data);
+        let msg: { type?: string; data?: Record<string, unknown> };
+        try {
+          msg = JSON.parse(String(e.data));
+        } catch {
+          return;
+        }
         switch (msg.type) {
           case "ping":
-            ws.send(JSON.stringify({ type: "pong" }));
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "pong" }));
             break;
           case "seat":
             clearInterval(this.keepSeatTimer);
-            this.keepSeatTimer = window.setInterval(
-              () => ws.send(JSON.stringify({ type: "keepSeat" })),
-              (msg.data.keepIntervalSec ?? 30) * 1000,
-            );
+            this.keepSeatTimer = window.setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "keepSeat" }));
+            }, (Number(msg.data?.keepIntervalSec) || 30) * 1000);
             break;
           case "messageServer":
-            resolve(msg.data.viewUri);
+            if (typeof msg.data?.viewUri === "string") done(msg.data.viewUri);
             break;
           case "error":
             this.cb.onLog(`WebSocket error: ${JSON.stringify(msg.data)}`);
-            reject(new NicoliveError(msg.data?.code ?? "websocket error", msg.data?.code ?? ""));
+            fail(new NicoliveError(String(msg.data?.code ?? "websocket error"), String(msg.data?.code ?? "")));
             break;
-          case "disconnect":
-            this.cb.onLog(`WebSocket disconnect: ${msg.data?.reason}`);
+          case "disconnect": {
+            const reason = String(msg.data?.reason ?? "");
+            this.cb.onLog(`WebSocket disconnect: ${reason}`);
+            if (TERMINAL_DISCONNECT_REASONS.has(reason)) this.programEnded = true;
             break;
+          }
         }
       };
       ws.onclose = (e) => {
         this.cb.onLog(`WebSocket 切断 (${e.code})`);
-        // 自分で閉じたのでなければ切断として扱う
-        if (this.ws === ws) this.stop();
+        if (!settled) {
+          fail(new Error(`WebSocket 切断 (${e.code})`));
+          return;
+        }
+        if (this.ws !== ws) return;
+        this.ws = null;
+        clearInterval(this.keepSeatTimer);
+        if (this.reconnectOpts && !this.programEnded && !this.abort.signal.aborted) {
+          void this.reconnectLoop();
+        } else {
+          this.stop();
+        }
       };
-      ws.onerror = () => reject(new Error("WebSocket 接続失敗"));
+      ws.onerror = () => fail(new Error("WebSocket 接続失敗"));
     });
   }
 
+  /** WebSocket 切断時に、指数バックオフで wsendpoint を取り直して再接続する */
+  private async reconnectLoop(): Promise<void> {
+    if (this.reconnecting || !this.reconnectOpts) return;
+    this.reconnecting = true;
+    const { getUrl, maxAttempts = 5, baseDelayMs = 2000 } = this.reconnectOpts;
+    // 古いストリームだけ止め、既読 ID（seenMessages / seenSegments）は引き継いで二重採点を防ぐ
+    this.viewAbort.abort();
+    this.setConnected(false);
+
+    try {
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (this.abort.signal.aborted || this.programEnded) return;
+        this.cb.onReconnecting?.(attempt, maxAttempts);
+        const delay = Math.min(30_000, baseDelayMs * 2 ** (attempt - 1));
+        this.cb.onLog(`再接続を待機しています (${attempt}/${maxAttempts}, ${delay}ms)`);
+        await abortableSleep(delay, this.abort.signal);
+        if (this.abort.signal.aborted || this.programEnded) return;
+        try {
+          const url = await getUrl();
+          if (this.abort.signal.aborted || this.programEnded) return;
+          const viewUri = await this.openWebSocket(url, true);
+          if (this.abort.signal.aborted) {
+            this.ws?.close();
+            return;
+          }
+          this.cb.onLog(`再接続成功 viewUri: ${viewUri.slice(0, 60)}…`);
+          this.viewAbort = new AbortController();
+          void this.pollView(viewUri, this.viewAbort.signal);
+          return;
+        } catch (err) {
+          if (this.abort.signal.aborted) return;
+          this.cb.onLog(`再接続失敗 (${attempt}/${maxAttempts}): ${err}`);
+          if (err instanceof NicoliveError && TERMINAL_ERROR_CODES.has(err.code)) {
+            this.programEnded = true;
+            break;
+          }
+        }
+      }
+      if (!this.abort.signal.aborted) {
+        this.reconnecting = false;
+        this.abort.abort();
+        this.viewAbort.abort();
+        clearInterval(this.keepSeatTimer);
+        this.ws = null;
+        this.connected = false;
+        // 再接続をあきらめたことを確実に通知する
+        this.cb.onConnectionChange?.(false);
+      }
+    } finally {
+      this.reconnecting = false;
+    }
+  }
+
   /** viewUri を ?at= でたどり続ける。segment が来たら並行して受信する。 */
-  private async pollView(viewUri: string): Promise<void> {
+  private async pollView(viewUri: string, signal: AbortSignal): Promise<void> {
     let at: string = "now";
-    while (!this.abort.signal.aborted) {
+    while (!signal.aborted) {
       let next: string | null = null;
       try {
         this.stats.viewRequests++;
-        for await (const entry of this.stream(`${viewUri}?at=${at}`, ChunkedEntrySchema)) {
+        const u = new URL(viewUri);
+        u.searchParams.set("at", at);
+        for await (const entry of this.stream(u.href, ChunkedEntrySchema, signal)) {
           const e = entry.entry;
           if (e.case === "segment" || e.case === "previous") {
             const uri = e.value.uri;
             if (!this.seenSegments.has(uri)) {
               this.seenSegments.add(uri);
-              void this.pullSegment(uri);
+              void this.pullSegment(uri, signal);
             }
           } else if (e.case === "next") {
             next = e.value.at.toString();
@@ -182,31 +294,33 @@ export class CommentReceiver {
           // backward（過去コメント）はタイピングゲームでは使わないので読まない
         }
       } catch (err) {
-        if (this.abort.signal.aborted) return;
+        if (signal.aborted) return;
         this.stats.retries++;
         this.cb.onLog(`view 取得失敗、再試行: ${err}`);
-        await sleep(1000);
+        await abortableSleep(1000, signal);
         continue; // 同じ at で取り直す
       }
+      if (signal.aborted) return;
       this.setConnected(true);
       this.cb.onStats(this.stats);
       if (next) at = next;
-      else await sleep(1000);
+      else await abortableSleep(1000, signal);
     }
   }
 
   /** segment を最後まで読む。失敗したら同じ URI で取り直す（重複はメッセージ ID で除く）。 */
-  private async pullSegment(uri: string, attempt = 0): Promise<void> {
+  private async pullSegment(uri: string, signal: AbortSignal, attempt = 0): Promise<void> {
     this.stats.segments++;
     this.cb.onStats(this.stats);
     try {
-      for await (const m of this.stream(uri, ChunkedMessageSchema)) this.handle(m);
+      for await (const m of this.stream(uri, ChunkedMessageSchema, signal)) this.handle(m);
     } catch (err) {
-      if (this.abort.signal.aborted || attempt >= 3) return;
+      if (signal.aborted || attempt >= 3) return;
       this.stats.retries++;
       this.cb.onLog(`segment 取得失敗、再試行 ${attempt + 1}: ${err}`);
-      await sleep(500 * 2 ** attempt);
-      return this.pullSegment(uri, attempt + 1);
+      await abortableSleep(500 * 2 ** attempt, signal);
+      if (signal.aborted) return;
+      return this.pullSegment(uri, signal, attempt + 1);
     }
   }
 
@@ -239,6 +353,7 @@ export class CommentReceiver {
       if (operator && operator.trim() !== "") {
         comment = { id, at, content: operator, vpos: 0, no: 0, userId: "", source: CommentSource.Broadcaster };
       } else if (state.programStatus?.state === ProgramStatus_State.Ended) {
+        this.programEnded = true;
         comment = { id, at, content: "/disconnect", vpos: 0, no: 0, userId: "", source: CommentSource.Operator };
       }
     }
@@ -251,8 +366,8 @@ export class CommentReceiver {
   }
 
   /** Worker の api/mpn 経由で長さ区切りの protobuf ストリームを読む */
-  private async *stream<D extends DescMessage>(uri: string, schema: D): AsyncGenerator<MessageShape<D>> {
-    const res = await fetch(`api/mpn?url=${encodeURIComponent(uri)}`, { signal: this.abort.signal });
+  private async *stream<D extends DescMessage>(uri: string, schema: D, signal: AbortSignal): AsyncGenerator<MessageShape<D>> {
+    const res = await fetch(`api/mpn?url=${encodeURIComponent(uri)}`, { signal });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     yield* sizeDelimitedDecodeStream(schema, chunks(res.body));
   }
@@ -272,4 +387,18 @@ async function* chunks(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Ar
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** signal で途中解除できる sleep */
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted || ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
