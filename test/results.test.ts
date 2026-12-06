@@ -136,15 +136,43 @@ describe("採点結果の公開", () => {
     expect(kv.data.has("results:OldResult0")).toBe(false);
   });
 
-  it("結果のページのカード用のタイトルに曲名を入れる（長ければ縮め、URL のクエリは外す）", () => {
-    expect(pageMeta("テスト曲", `${ORIGIN}/play/r/AbCdEfGhIj?utm=x`)).toEqual({
-      title: "「テスト曲」の採点結果 - ニコ生タイピング",
-      url: `${ORIGIN}/play/r/AbCdEfGhIj`,
+  describe("結果のページのタイトルとカード", () => {
+    const url = `${ORIGIN}/play/r/AbCdEfGhIj?utm=x`;
+    const entry = (name: string, score: number, rank: number | null) => ({ rank, name, score, previousRank: null, totalScore: score, results: [] });
+    const results = (title: string, ...ranking: ReturnType<typeof entry>[]) => ({ title, playedAt: "2026-12-06T00:00:00Z", ranking });
+
+    it("曲名と 1 位の名前・点数を出し、URL のクエリは外す", () => {
+      expect(pageMeta(results("テスト曲", entry("A", 98, 1), entry("B", 50, 2)), url)).toEqual({
+        title: "「テスト曲」の採点結果 - ニコ生タイピング",
+        ogTitle: "「テスト曲」1 位：A（98 点）",
+        description: "参加 2 人。ニコ生タイピングの採点結果。ランキングと、参加者ごとの判定の履歴を見られます。",
+        url: `${ORIGIN}/play/r/AbCdEfGhIj`,
+      });
     });
-    expect(pageMeta(null, `${ORIGIN}/play/r/AbCdEfGhIj`).title).toBe("採点結果 - ニコ生タイピング");
-    expect(pageMeta("  ", `${ORIGIN}/play/r/AbCdEfGhIj`).title).toBe("採点結果 - ニコ生タイピング");
-    const long = pageMeta("あ".repeat(100), `${ORIGIN}/play/r/AbCdEfGhIj`).title;
-    expect(long).toBe(`「${"あ".repeat(59)}…」の採点結果 - ニコ生タイピング`);
+
+    it("同率 1 位は 3 人までなら全員の名前を、4 人以上なら人数だけを出す", () => {
+      const three = results("曲", entry("A", 98, 1), entry("B", 98, 1), entry("C", 98, 1), entry("D", 10, 4));
+      expect(pageMeta(three, url).ogTitle).toBe("「曲」1 位：A、B、C（98 点）");
+      const four = results("曲", entry("A", 98, 1), entry("B", 98, 1), entry("C", 98, 1), entry("D", 98, 1));
+      expect(pageMeta(four, url).ogTitle).toBe("「曲」1 位：98 点（4 人）");
+    });
+
+    it("1 位が 0 点なら 1 位は出さない", () => {
+      expect(pageMeta(results("曲", entry("A", 0, 1), entry("B", 0, 1)), url).ogTitle).toBe("「曲」の採点結果");
+      expect(pageMeta(results("曲"), url).description).toMatch(/^参加 0 人。/);
+    });
+
+    it("結果がないときは決まった文を出す", () => {
+      expect(pageMeta(null, url)).toMatchObject({ title: "採点結果 - ニコ生タイピング", ogTitle: "採点結果 - ニコ生タイピング" });
+      expect(pageMeta(results("  "), url).title).toBe("採点結果 - ニコ生タイピング");
+    });
+
+    it("長い曲名や名前は縮める", () => {
+      expect(pageMeta(results("あ".repeat(100)), url).title).toBe(`「${"あ".repeat(59)}…」の採点結果 - ニコ生タイピング`);
+      expect(pageMeta(results("あ".repeat(100), entry("い".repeat(30), 5, 1)), url).ogTitle).toBe(
+        `「${"あ".repeat(39)}…」1 位：${"い".repeat(19)}…（5 点）`,
+      );
+    });
   });
 
   it("1 日に公開できる回数に上限がある", async () => {

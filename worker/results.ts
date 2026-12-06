@@ -148,18 +148,20 @@ export async function userKey(env: Env, userId: string): Promise<string> {
 
 /**
  * 結果のページ。中身は results.html がブラウザで /play/api/results/<ID> から読む。
- * X などのリンクのカード（JavaScript を動かさずに HTML のタグだけを読む）に曲名を出すため、
- * id があれば、タイトルと og:title・og:url を曲名入りに書き換える。曲名はこのページでもともと公開しているもの。
+ * X などのリンクのカード（JavaScript を動かさずに HTML のタグだけを読む）に曲名と 1 位を出すため、
+ * id があれば、タイトルと og:title・og:description・og:url を書き換える。どれもこのページでもともと公開しているもの。
  */
 export async function page(request: Request, env: ResultsEnv, id?: string): Promise<Response> {
   const res = await env.ASSETS.fetch(new Request(new URL("/play/results", request.url)));
   if (!id || !res.ok) return res;
   const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json").catch(() => null);
-  const meta = pageMeta(stored?.data.title ?? null, request.url);
+  const meta = pageMeta(stored?.data ?? null, request.url);
+  // setAttribute は " しか直さないので、& は先に直す（名前に「&amp;」と書かれていても、そのまま出るように）
+  const attr = (s: string) => s.replaceAll("&", "&amp;");
   const out = new HTMLRewriter()
     .on("title", { element: (e) => void e.setInnerContent(meta.title) })
-    // setAttribute は " しか直さないので、& は先に直す（曲名に「&amp;」と書かれていても、そのまま出るように）
-    .on('meta[property="og:title"]', { element: (e) => void e.setAttribute("content", meta.title.replaceAll("&", "&amp;")) })
+    .on('meta[property="og:title"]', { element: (e) => void e.setAttribute("content", attr(meta.ogTitle)) })
+    .on('meta[property="og:description"]', { element: (e) => void e.setAttribute("content", attr(meta.description)) })
     .on('meta[property="og:url"]', { element: (e) => void e.setAttribute("content", meta.url) })
     .transform(res);
   // 中身を書き換えたので、静的ファイルの ETag は付けない
@@ -168,15 +170,49 @@ export async function page(request: Request, env: ResultsEnv, id?: string): Prom
   return new Response(out.body, { status: out.status, headers });
 }
 
-/** 結果のページのタイトルと URL（曲名が長ければ縮める。URL のクエリは外す） */
-export function pageMeta(songTitle: string | null, requestUrl: string): { title: string; url: string } {
+/** カードに名前を並べる 1 位の人数の上限。これより多い同率 1 位は、人数だけを出す（一部の名前だけを選ばない） */
+const CARD_MAX_WINNERS = 3;
+
+/**
+ * 結果のページのタイトル・カードの見出しと説明・URL（URL のクエリは外す）
+ *
+ * カードの見出しは「曲名」と 1 位。同率 1 位は 3 人までなら全員の名前を、4 人以上なら人数だけを出す。
+ * 同率の中の並び（合計点数・前回順位の順）は見る人にはわからないので、一部の名前だけを出すことはしない。
+ * 1 位が 0 点（誰も当たっていない）なら、1 位は出さない。
+ */
+export function pageMeta(
+  data: PublishedResults | null,
+  requestUrl: string,
+): { title: string; ogTitle: string; description: string; url: string } {
   const url = new URL(requestUrl);
   url.search = "";
   url.hash = "";
-  const name = songTitle?.trim();
-  if (!name) return { title: "採点結果 - ニコ生タイピング", url: url.href };
-  const short = [...name].length > 60 ? `${[...name].slice(0, 59).join("")}…` : name;
-  return { title: `「${short}」の採点結果 - ニコ生タイピング`, url: url.href };
+  const song = data?.title.trim();
+  if (!data || !song) {
+    const title = "採点結果 - ニコ生タイピング";
+    return { title, ogTitle: title, description: DEFAULT_DESCRIPTION, url: url.href };
+  }
+  const label = `「${clip(song, 60)}」の採点結果`;
+  const description = `参加 ${data.ranking.length} 人。${DEFAULT_DESCRIPTION}`;
+  const winners = data.ranking.filter((r) => r.rank === 1 && r.score > 0);
+  let ogTitle = label;
+  if (winners.length > 0) {
+    const score = winners[0].score;
+    const top =
+      winners.length <= CARD_MAX_WINNERS
+        ? `${winners.map((w) => clip(w.name.trim() || "（名前なし）", 20)).join("、")}（${score} 点）`
+        : `${score} 点（${winners.length} 人）`;
+    ogTitle = `「${clip(song, 40)}」1 位：${top}`;
+  }
+  return { title: `${label} - ニコ生タイピング`, ogTitle, description, url: url.href };
+}
+
+/** results.html の説明と同じ文 */
+const DEFAULT_DESCRIPTION = "ニコ生タイピングの採点結果。ランキングと、参加者ごとの判定の履歴を見られます。";
+
+function clip(s: string, max: number): string {
+  const chars = [...s];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : s;
 }
 
 /** 受け取った JSON から、決めた項目だけを取り出す（余計なものは保存しない） */

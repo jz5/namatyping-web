@@ -149,7 +149,7 @@ async function main(): Promise<void> {
     $("demo-banner").hidden = false;
     $("expiry-note").hidden = true;
   }
-  document.title = `${data.title} の採点結果 - ニコ生タイピング`;
+  document.title = data.title ? `「${data.title}」の採点結果 - ニコ生タイピング` : "採点結果 - ニコ生タイピング";
   $("title").textContent = data.title ? `♪ ${data.title}` : "採点結果";
   $("meta").textContent = `${formatDate(data.playedAt)}・参加 ${data.ranking.length} 人`;
   $("ranking-section").hidden = false;
