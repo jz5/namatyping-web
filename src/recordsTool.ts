@@ -11,10 +11,10 @@ import { applyIcons } from "./icons";
 import { DEMO_PROGRAM, groupByBroadcast, indexedDbPlays, parsePlaysFile, playsFile, sheetText, toTsv, totals, type Broadcast, type PlayLog } from "./plays";
 import {
   exportRecords,
+  importRecordsFile,
+  importRecordsMessage,
   indexedDbRecords,
   matchesPlayerQuery,
-  mergeRecords,
-  parseRecordsFile,
   summarizePlayers,
   type PlayerSummary,
   type SongRecord,
@@ -447,10 +447,9 @@ $<HTMLInputElement>("records-import-input").addEventListener("change", async (e)
   input.value = "";
   if (!file) return;
   try {
-    const imported = parseRecordsFile(await file.text());
-    for (const song of imported) await recordStore.put(mergeRecords(await recordStore.get(song.key), song));
+    const result = await importRecordsFile(file, recordStore);
     await loadSongs();
-    status(`${imported.length} 曲の記録を読み込みました`);
+    status(importRecordsMessage(result), result.skipped > 0);
   } catch (err) {
     status(`読み込めませんでした：${err instanceof Error ? err.message : String(err)}`, true);
   }
