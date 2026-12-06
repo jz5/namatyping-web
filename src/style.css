@@ -892,7 +892,7 @@ tr.rating-skip td:nth-child(2) {
   color: var(--muted);
 }
 .lyrics-summary.has-missing {
-  color: #b54708;
+  color: light-dark(#b54708, #ffb366);
   font-weight: 600;
 }
 .lyrics-filter {

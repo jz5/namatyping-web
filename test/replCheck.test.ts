@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { countUnreplacedWords, hasUnreplacedKanji, missingReplTemplate, splitKanjiSegments } from "../src/replCheck";
 
 describe("置換後歌詞のチェック", () => {
+  // 𠮟 などサロゲートペアの漢字は、歌詞を語に分ける段階（toLyricsWords）で消えるので、実際の歌詞には残らない。判定の関数だけを確かめる
   it("漢字（々〆〇・サロゲートペア漢字を含む）が残っているかを判定する", () => {
     expect(hasUnreplacedKanji("ひらがな")).toBe(false);
     expect(hasUnreplacedKanji("hello123")).toBe(false);
@@ -20,6 +21,14 @@ describe("置換後歌詞のチェック", () => {
       { text: "を", kanji: false },
       { text: "浴", kanji: true },
       { text: "びて", kanji: false },
+    ]);
+  });
+
+  it("漢字にはさまれた「ヶ」「ヵ」は、漢字の塊に含める", () => {
+    expect(missingReplTemplate([{ yomi: ["霞ヶ関", "一ヵ月", "ヶ月"] }])).toBe("霞ヶ関,\r\n一ヵ月,\r\n月,\r\n");
+    expect(splitKanjiSegments("かすみ霞ヶ関")).toEqual([
+      { text: "かすみ", kanji: false },
+      { text: "霞ヶ関", kanji: true },
     ]);
   });
 

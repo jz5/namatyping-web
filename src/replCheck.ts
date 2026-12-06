@@ -8,7 +8,9 @@ import type { LyricLine } from "./core/lyrics";
 
 /** 置換対象となる漢字（src/replgen.ts と同じ範囲：々〆〇 と CJK 統合漢字） */
 const KANJI_TEST = /[\u3005-\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2ffff}]/u;
-const KANJI_RUNS = () => /[\u3005-\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2ffff}]+/gu;
+const K = "\\u3005-\\u3007\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\u{20000}-\\u{2ffff}";
+/** 漢字の塊。「霞ヶ関」「一ヵ月」のように、漢字にはさまれた「ヶ」「ヵ」も塊に含める */
+const KANJI_RUNS = () => new RegExp(`[${K}](?:[${K}ヶヵ]*[${K}])?`, "gu");
 
 /** 置換後の読みに漢字が残っているか */
 export function hasUnreplacedKanji(yomi: string): boolean {
