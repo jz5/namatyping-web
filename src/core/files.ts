@@ -16,6 +16,15 @@ export interface FileSource {
   names(): string[];
   /** 相対パス（/ または \ 区切り。大文字小文字は区別しない）でファイルを得る。なければ null */
   get(path: string): Promise<File | null>;
+  /** リロード後の復元に使うハンドル（File System Access API のときだけ） */
+  readonly dirHandle?: FileSystemDirectoryHandle;
+  readonly fileHandles?: FileSystemFileHandle[];
+  /**
+   * フォルダからまとめて追加したサブフォルダのとき、選んだ親フォルダとサブフォルダの名前。
+   * 復元では親フォルダに 1 回だけ許可をもらい、名前でたどる（サブフォルダごとに許可を聞かないため）
+   */
+  readonly parentHandle?: FileSystemDirectoryHandle;
+  readonly subdir?: string;
 }
 
 const norm = (p: string) =>
@@ -45,6 +54,7 @@ export function sourceFromFileHandles(handles: FileSystemFileHandle[], label = "
   const map = new Map(handles.map((h) => [h.name.toLowerCase(), h]));
   return {
     label,
+    fileHandles: [...handles],
     names: () => handles.map((h) => h.name),
     get: async (path) => {
       const h = map.get(norm(path));
@@ -79,6 +89,7 @@ export async function sourceFromDirectory(dir: FileSystemDirectoryHandle): Promi
 
   return {
     label: dir.name,
+    dirHandle: dir,
     names: () => names,
     get: async (path) => {
       const parts = norm(path)
@@ -92,6 +103,27 @@ export async function sourceFromDirectory(dir: FileSystemDirectoryHandle): Promi
       }
     },
   };
+}
+
+/**
+ * 選んだ親フォルダとその直下のサブフォルダから、FileSource をまとめて作る（セットリストの一括追加用）。
+ * サブフォルダは名前順に並べる。
+ */
+export async function collectDirectorySources(dir: FileSystemDirectoryHandle): Promise<FileSource[]> {
+  const sources: FileSource[] = [await sourceFromDirectory(dir)];
+  const subdirs: FileSystemDirectoryHandle[] = [];
+  for await (const h of (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+    if (h.kind === "directory") subdirs.push(h as FileSystemDirectoryHandle);
+  }
+  subdirs.sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  for (const sub of subdirs) {
+    try {
+      sources.push({ ...(await sourceFromDirectory(sub)), parentHandle: dir, subdir: sub.name });
+    } catch {
+      // 読めないフォルダは飛ばす
+    }
+  }
+  return sources;
 }
 
 /**

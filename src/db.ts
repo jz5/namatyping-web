@@ -3,10 +3,11 @@
  *   - sounds：差し替えた効果音（src/sounds.ts）
  *   - records：曲ごとの点数の記録（src/records.ts）
  *   - plays：1 曲ごとの採点結果の控え（src/plays.ts）
+ *   - setlist：セットリストのファイルハンドル（src/setlistStore.ts）
  */
 export const DB_NAME = "namatyping";
-const VERSION = 3;
-export const STORES = ["sounds", "records", "plays"] as const;
+const VERSION = 4;
+export const STORES = ["sounds", "records", "plays", "setlist"] as const;
 export type StoreName = (typeof STORES)[number];
 
 export function openDb(): Promise<IDBDatabase> {

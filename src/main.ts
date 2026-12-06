@@ -10,6 +10,7 @@ import { applyIcons } from "./icons";
 import { installBalloons, setTip } from "./balloon";
 import { cupSvg, rankChangeElement } from "./rankBadge";
 import { SetlistPanel, type SetlistItem } from "./setlist";
+import { extractSavableEntries, indexedDbSetlist, restoreSetlistEntries, type SavedSetlistEntry } from "./setlistStore";
 import { indexedDbStore, SOUND_IDS, SOUND_LABELS, SoundBoard, type SoundId } from "./sounds";
 import { DEMO_LABEL, DEMO_RESULTS_KEY, DEMO_RESULTS_PATH, demoFiles, DemoRun } from "./demo";
 import { ResultsWindow } from "./resultsWindow";
@@ -17,7 +18,7 @@ import { DEMO_PROGRAM, indexedDbPlays, playFileName, playsFile, toTsv, type Play
 import { applyPlay, exportRecords, indexedDbRecords, mergeRecords, parseRecordsFile, type RecordStore } from "./records";
 import { difficulty, songKey, stars } from "./core/songInfo";
 import { FontCatalog, FontPicker } from "./fontPicker";
-import { sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
+import { collectDirectorySources, sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
 import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
 import { AUDIO_EXTENSIONS, findCandidates, loadLyrics, readLyricsFiles, VIDEO_EXTENSIONS, type Lyrics } from "./core/lyrics";
 import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
@@ -395,6 +396,17 @@ async function loadSong(source: FileSource, name: string): Promise<boolean> {
 
 // ---- セットリストと通しのランキング（Web 版で追加） ----
 
+const setlistStore = typeof indexedDB === "undefined" ? null : indexedDbSetlist();
+let savedSetlistEntries: SavedSetlistEntry[] = [];
+/**
+ * 前回のセットリストを、復元するか消すかをまだ選んでいない。
+ * その間は今のリストを保存しない（保存すると、復元する前に前回の分が上書きされるため）
+ */
+let restorePending = false;
+/** フォルダからまとめて追加・復元の途中（ボタンを続けて押されても重ねて動かさない） */
+let setlistWorking = false;
+const hasDirectoryPicker = typeof (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker === "function";
+
 /** セットリストを最後に描いたときの状態（renderButtons で、変わったときだけ描き直す） */
 let lastSetlistKey = "";
 const setlist = new SetlistPanel(game, $("setlist-panel"), {
@@ -402,8 +414,134 @@ const setlist = new SetlistPanel(game, $("setlist-panel"), {
   loaded: () => (loadedSong ? { ...loadedSong, level: game.difficulty?.level } : null),
   clearRecords: () => void clearRecords(),
   finishAndNext: (next) => void finishAndNext(next),
-  isBusy: () => screen.countingDown,
+  addFolder: hasDirectoryPicker ? () => void addFolderToSetlist() : undefined,
+  restore: setlistStore ? () => void restoreSavedSetlist() : undefined,
+  discardSaved: setlistStore ? () => discardSavedSetlist() : undefined,
+  onListChange: () => saveSetlist(),
+  isBusy: () => screen.countingDown || setlistWorking,
 });
+
+if (setlistStore) {
+  void setlistStore
+    .load()
+    .then((entries) => {
+      // 読み込みを待つ間にリストを変えていたら、その保存を消さないように、前回の分は捨てる
+      if (setlist.list.items.length > 0) return;
+      savedSetlistEntries = entries;
+      restorePending = entries.length > 0;
+      setlist.setSavedCount(entries.length);
+    })
+    .catch(() => {});
+}
+
+/** 今のセットリストを保存する（前回の分を復元するか消すか選ぶまでは保存しない） */
+function saveSetlist(): void {
+  if (!setlistStore || restorePending) return;
+  const entries = extractSavableEntries(setlist.list.items);
+  if (entries.length === 0) void setlistStore.clear().catch(() => {});
+  else void setlistStore.save(entries).catch(() => {});
+}
+
+/**
+ * すでにセットリストにある曲と同じフォルダなら、その FileSource を使う。
+ * セットリストは FileSource が同じかどうかで重複を見るので、同じフォルダを 2 回足しても重ならないようにする
+ */
+async function reuseKnownSources(sources: FileSource[]): Promise<FileSource[]> {
+  const known = [...new Set(setlist.list.items.map((i) => i.source))].filter((s) => s.dirHandle);
+  const out: FileSource[] = [];
+  for (const source of sources) {
+    let same: FileSource | undefined;
+    if (source.dirHandle) {
+      for (const k of known) {
+        if (await k.dirHandle!.isSameEntry(source.dirHandle).catch(() => false)) {
+          same = k;
+          break;
+        }
+      }
+    }
+    out.push(same ?? source);
+  }
+  return out;
+}
+
+/** フォルダ（および直下のサブフォルダ）から曲を探してセットリストにまとめて追加する */
+async function addFolderToSetlist(): Promise<void> {
+  if (game.playing || setlistWorking) return;
+  const w = window as Window & { showDirectoryPicker?: (o?: object) => Promise<FileSystemDirectoryHandle> };
+  if (!w.showDirectoryPicker) return;
+  let dir: FileSystemDirectoryHandle;
+  try {
+    dir = await w.showDirectoryPicker({ id: "namatyping-songs" });
+  } catch {
+    return; // キャンセル
+  }
+  setlistWorking = true;
+  setlist.render();
+  try {
+    game.setStatus(`「${dir.name}」から曲を探しています…`);
+    const sources = await reuseKnownSources(await collectDirectorySources(dir));
+    const found: { title: string; source: FileSource; file: string; level?: number }[] = [];
+    for (const source of sources) {
+      for (const file of await findCandidates(source)) {
+        const { lyrics } = await loadLyrics(source, file);
+        if (!lyrics) continue;
+        found.push({ title: lyrics.title || file, source, file, level: difficulty(lyrics)?.level });
+      }
+    }
+    // 探している間に曲を始めたら、お知らせは上書きしない（曲は追加しておく）
+    const quiet = game.playing;
+    if (found.length === 0) {
+      if (!quiet) game.setStatus(`「${dir.name}」には読み込める曲が見つかりませんでした`);
+      return;
+    }
+    const added = setlist.addItems(found);
+    if (!quiet) game.setStatus(added > 0 ? `セットリストに ${added} 曲を追加しました` : "見つかった曲はすでにセットリストに入っています");
+  } catch (e) {
+    game.setStatus(`「${dir.name}」を読めませんでした（${e instanceof Error ? e.message : String(e)}）`);
+  } finally {
+    setlistWorking = false;
+    setlist.render();
+  }
+}
+
+/** 保存しておいた前回のセットリストを復元する（読み取り許可を確認する）。今のリストがあれば、その後ろに足す */
+async function restoreSavedSetlist(): Promise<void> {
+  if (game.playing || setlistWorking || !restorePending) return;
+  setlistWorking = true;
+  setlist.render();
+  try {
+    const { restored, skipped } = await restoreSetlistEntries(savedSetlistEntries);
+    if (restored.length === 0) {
+      game.setStatus("セットリストを復元できませんでした（フォルダやファイルへの読み取り許可が必要です）");
+      return;
+    }
+    const sources = await reuseKnownSources([...new Set(restored.map((r) => r.source))]);
+    const map = new Map([...new Set(restored.map((r) => r.source))].map((s, i) => [s, sources[i]]));
+    restorePending = false;
+    setlist.setSavedCount(0);
+    setlist.addItems(restored.map((r) => ({ ...r, source: map.get(r.source) ?? r.source })));
+    // ここからは今のリスト（読めなかった曲は除く）を保存する
+    saveSetlist();
+    game.setStatus(
+      skipped > 0
+        ? `前回のセットリストから ${restored.length} 曲を復元しました（${skipped} 曲は読めませんでした）`
+        : `前回のセットリストから ${restored.length} 曲を復元しました`,
+    );
+  } finally {
+    setlistWorking = false;
+    setlist.render();
+  }
+}
+
+/** 前回のセットリストを復元せずに消し、今のリストを保存するようにする */
+function discardSavedSetlist(): void {
+  if (setlistWorking || !restorePending) return;
+  restorePending = false;
+  savedSetlistEntries = [];
+  setlist.setSavedCount(0);
+  saveSetlist();
+  game.setStatus("前回のセットリストを消しました");
+}
 
 /** 曲を終えて、ランキングは出さずに次の曲を読み込む（セットリスト。最後に通しのランキングだけ出すとき） */
 async function finishAndNext(next: SetlistItem | null): Promise<void> {
@@ -1715,7 +1853,7 @@ $("reset-all").addEventListener("click", async () => {
   }
   const ok = await confirmAction(
     "このブラウザのデータをすべて消しますか？",
-    "ニコニコからログアウトし、設定・曲ごとの記録・採点結果の控え・差し替えた効果音をすべて消して、ページを読み直します。消したデータは元に戻せません。公開した採点結果はサーバーにあるので消えません（取り消す場合は、先に取り消してください）。",
+    "ニコニコからログアウトし、設定・曲ごとの記録・採点結果の控え・差し替えた効果音・保存したセットリストをすべて消して、ページを読み直します。消したデータは元に戻せません。公開した採点結果はサーバーにあるので消えません（取り消す場合は、先に取り消してください）。",
     "すべて消す",
   );
   if (!ok) return;
