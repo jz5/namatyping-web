@@ -829,6 +829,14 @@ $("reset-colors").addEventListener("click", () => {
   game.updateSettings(Object.fromEntries(COLOR_KEYS.map((k) => [k, DEFAULT_SETTINGS[k]])) as Partial<Settings>);
   fillSettingsForm();
 });
+for (const b of document.querySelectorAll<HTMLButtonElement>(".chroma-preset")) {
+  b.addEventListener("click", () => {
+    const color = b.dataset.chroma;
+    if (!color) return;
+    game.updateSettings({ chromaColor: color });
+    $<HTMLInputElement>("chroma-color").value = color;
+  });
+}
 
 // フォントの選択（ログ・歌詞・ランキング・再生時間・曲名）
 const fontCatalog = new FontCatalog();
@@ -1390,6 +1398,9 @@ function renderSettings(): void {
   $("single-input").style.fontSize = `${s.singlePlayTextBoxFontSize}px`;
   renderSize();
   $<HTMLSelectElement>("stretch").value = s.mediaStretch;
+  for (const el of document.querySelectorAll<HTMLInputElement | HTMLButtonElement>("#chroma-color-row input, #chroma-color-row button")) {
+    el.disabled = !s.separateMedia;
+  }
   for (const p of fontPickers) p.render();
 }
 
