@@ -142,7 +142,8 @@ footer a {
 }
 
 /* 1〜3 位のカップと、順位の上がり下がり（src/rankBadge.ts） */
-#ranking .cup {
+#ranking .cup,
+#broadcast-total-body .cup {
   width: 18px;
   height: 18px;
   vertical-align: -4px;
@@ -187,7 +188,8 @@ footer a {
   border-radius: 8px;
   min-width: 12em;
 }
-#ranking tr[hidden] {
+#ranking tr[hidden],
+#broadcast-total-body tr[hidden] {
   display: none;
 }
 /* X にポスト */
@@ -215,6 +217,42 @@ footer a {
 }
 .broadcast[hidden] {
   display: none;
+}
+.broadcast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.broadcast-head h2 {
+  margin: 0;
+}
+.broadcast-total-btn {
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.broadcast-total-btn[aria-pressed="true"] {
+  background: var(--accent-text);
+  color: #fff;
+  border-color: transparent;
+}
+.broadcast-total-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+#broadcast-total-table .song-col {
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .broadcast ol {
   margin: 0;

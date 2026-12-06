@@ -6,6 +6,13 @@
 import "./results.css";
 import { cupSvg, rankChangeElement } from "./rankBadge";
 import { startAnalytics } from "./analytics";
+import {
+  aggregateBroadcastRanking,
+  broadcastSummary,
+  type BroadcastRankingResponse,
+  type BroadcastSongResult,
+  type BroadcastTotalRow,
+} from "./broadcastRanking";
 
 interface Entry {
   rank: number | null;
@@ -207,6 +214,134 @@ function renderBroadcast(id: string, songs: NonNullable<Results["broadcast"]>): 
         li.append(time, a);
       }
       return li;
+    }),
+  );
+  setupBroadcastTotal(id);
+}
+
+// ---- この放送の合計ランキング ----
+
+/** 表示中の合計ランキング（名前で探すのに使う） */
+let broadcastShown: { songs: BroadcastSongResult[]; rows: BroadcastTotalRow[] } | null = null;
+/** すべての曲を読めたときだけ取っておく。欠けていたら、次に開くときに読み直す */
+let broadcastComplete = false;
+
+function setupBroadcastTotal(currentId: string): void {
+  const btn = $("broadcast-total-btn") as HTMLButtonElement;
+  const totalSection = $("broadcast-total-section");
+  const rankingSection = $("ranking-section");
+  const detailSection = $("detail-section");
+  const search = $("broadcast-name-search") as HTMLInputElement;
+
+  const setTotalVisible = (show: boolean) => {
+    btn.setAttribute("aria-pressed", String(show));
+    btn.textContent = show ? "この曲のランキングに戻る" : "この放送の合計ランキング";
+    totalSection.hidden = !show;
+    rankingSection.hidden = show;
+    if (show) detailSection.hidden = true;
+  };
+
+  search.addEventListener("input", () => {
+    if (!broadcastShown) return;
+    const q = normalizeName(search.value);
+    const rows = [...document.querySelectorAll<HTMLTableRowElement>("#broadcast-total-body tr")];
+    let shown = 0;
+    rows.forEach((tr, i) => {
+      const hit = q === "" || normalizeName(broadcastShown!.rows[i].name).includes(q);
+      tr.hidden = !hit;
+      if (hit) shown++;
+    });
+    $("broadcast-search-count").textContent = q === "" ? "" : shown === 0 ? "見つかりません" : `${shown} 人`;
+  });
+
+  btn.addEventListener("click", async () => {
+    if (!totalSection.hidden) {
+      setTotalVisible(false);
+      return;
+    }
+    if (!broadcastComplete) {
+      btn.disabled = true;
+      btn.textContent = "読み込み中…";
+      const data = await fetchBroadcastRanking(currentId);
+      btn.disabled = false;
+      if (typeof data === "string") {
+        $("message").textContent = data;
+        btn.textContent = "この放送の合計ランキング";
+        return;
+      }
+      $("message").textContent = "";
+      const rows = aggregateBroadcastRanking(data.songs);
+      broadcastShown = { songs: data.songs, rows };
+      broadcastComplete = data.missing === 0;
+      search.value = "";
+      $("broadcast-search-count").textContent = "";
+      renderBroadcastTotal(data.songs, rows, data.missing);
+    }
+    setTotalVisible(true);
+  });
+}
+
+/** 同じ放送の各曲の名前と点数を、サーバーでまとめたものを読む。読めなければ、出すメッセージを返す */
+async function fetchBroadcastRanking(id: string): Promise<BroadcastRankingResponse | string> {
+  const fallback = "この放送の合計ランキングを読み込めませんでした。もう一度お試しください。";
+  const res = await fetch(`/play/api/results/${encodeURIComponent(id)}/broadcast`).catch(() => null);
+  if (!res || !res.ok) {
+    const body = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {};
+    return body.error ?? fallback;
+  }
+  const data = (await res.json().catch(() => null)) as BroadcastRankingResponse | null;
+  if (!data || !Array.isArray(data.songs)) return fallback;
+  return { songs: data.songs, missing: Number.isSafeInteger(data.missing) ? data.missing : 0 };
+}
+
+function renderBroadcastTotal(songs: BroadcastSongResult[], rows: BroadcastTotalRow[], missing: number): void {
+  $("broadcast-total-title").textContent = `この放送の合計ランキング（名前ごと・${songs.length} 曲）`;
+  $("broadcast-total-meta").textContent =
+    rows.length === 0
+      ? `${broadcastSummary(songs.length, missing)}・合計に入る参加者がいません`
+      : `${broadcastSummary(songs.length, missing)}・参加 ${rows.length} 人・各曲 1000 点満点の合計`;
+  const headRow = document.createElement("tr");
+  for (const [label, cls] of [["順位", ""], ["名前", ""], ["合計", "num"], ["曲数", "num"]]) {
+    const th = document.createElement("th");
+    th.textContent = label;
+    if (cls) th.className = cls;
+    headRow.append(th);
+  }
+  songs.forEach((s, i) => {
+    const title = s.title || "（曲名なし）";
+    const th = document.createElement("th");
+    th.className = "num song-col";
+    th.textContent = `${i + 1}. ${title}`;
+    th.title = title;
+    headRow.append(th);
+  });
+  $("broadcast-total-head").replaceChildren(headRow);
+
+  const shareWrap = $("broadcast-share-wrap");
+  shareWrap.hidden = true;
+  const share = $("broadcast-share-x") as HTMLAnchorElement;
+  $("broadcast-total-body").replaceChildren(
+    ...rows.map((r) => {
+      const tr = document.createElement("tr");
+      const nameCell = document.createElement("td");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = r.name;
+      button.addEventListener("click", () => {
+        for (const row of document.querySelectorAll("#broadcast-total-body tr")) row.removeAttribute("aria-selected");
+        tr.setAttribute("aria-selected", "true");
+        shareWrap.hidden = isDemo;
+        if (!isDemo) {
+          const text = `この放送（${songs.length} 曲）の合計ランキングで ${r.rank} 位・${r.total} 点でした！ #ニコ生タイピング`;
+          share.href = `https://x.com/intent/post?${new URLSearchParams({ text, url: location.href })}`;
+        }
+      });
+      nameCell.append(button);
+      tr.append(cell(`${r.rank} 位`), nameCell, cell(r.total, "num"), cell(r.songs, "num"));
+      for (const sc of r.scores) tr.append(cell(sc === null ? "—" : sc, "num"));
+      const cup = cupSvg(r.rank);
+      if (cup) tr.cells[0].prepend(cup);
+      return tr;
     }),
   );
 }

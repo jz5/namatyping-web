@@ -30,9 +30,30 @@
       <p id="message" role="status"></p>
 
       <nav id="broadcast-section" class="broadcast" aria-labelledby="broadcast-title" hidden>
-        <h2 id="broadcast-title">この放送の曲</h2>
+        <div class="broadcast-head">
+          <h2 id="broadcast-title">この放送の曲</h2>
+          <button id="broadcast-total-btn" type="button" class="broadcast-total-btn" aria-pressed="false">この放送の合計ランキング</button>
+        </div>
         <ol id="broadcast-songs"></ol>
       </nav>
+
+      <section id="broadcast-total-section" hidden>
+        <h2 id="broadcast-total-title">この放送の合計ランキング</h2>
+        <p id="broadcast-total-meta" class="meta"></p>
+        <p class="hint">この放送で公開した曲だけを対象に、点数を名前ごとに足しています。同じ名前の人は 1 人として数え、途中で名前を変えた人は別々に数えます。名前を付けていない人（「名無し」）は、別の人どうしが 1 人にまとまってしまうため、合計に入れていません。曲のランキングにある「合計点数」は、ユーザーごとに公開していない曲も含めて数えたもので、この合計とは別のものです。名前を選ぶと X にポストできます。</p>
+        <div class="search">
+          <label for="broadcast-name-search">名前で探す</label>
+          <input id="broadcast-name-search" type="search" autocomplete="off" placeholder="自分の名前" />
+          <span id="broadcast-search-count" class="meta" role="status"></span>
+        </div>
+        <p id="broadcast-share-wrap" hidden><a id="broadcast-share-x" class="share-x" target="_blank" rel="noopener">X にポスト</a></p>
+        <div class="table-wrap">
+          <table id="broadcast-total-table">
+            <thead id="broadcast-total-head"></thead>
+            <tbody id="broadcast-total-body"></tbody>
+          </table>
+        </div>
+      </section>
 
       <section id="ranking-section" hidden>
         <h2>ランキング</h2>
