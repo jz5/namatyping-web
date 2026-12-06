@@ -94,6 +94,11 @@ export function installBalloons(doc: Document = document): void {
   }
 
   function show(el: HTMLElement): void {
+    // 待つあいだに要素が消えたり、ダイアログが閉じたりしていたら出さない
+    if (!el.isConnected || el.closest("[hidden], dialog:not([open])")) {
+      hide();
+      return;
+    }
     const text = splitTip(el.dataset.tip ?? "");
     heading.textContent = text.heading;
     heading.hidden = text.heading === "";

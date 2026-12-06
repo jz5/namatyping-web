@@ -242,7 +242,7 @@ async function keyedHash(env: Env, info: string, value: string): Promise<string>
  */
 export async function page(request: Request, env: ResultsEnv, id?: string): Promise<Response> {
   const res = await env.ASSETS.fetch(new Request(new URL("/play/results", request.url)));
-  if (!id || !res.ok) return res;
+  if (!id || !res.ok) return request.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
   const stored = await env.RESULTS.get<Stored>(`results:${id}`, "json").catch(() => null);
   const meta = pageMeta(stored?.data ?? null, request.url);
   // setAttribute は " しか直さないので、& は先に直す（名前に「&amp;」と書かれていても、そのまま出るように）
@@ -256,7 +256,7 @@ export async function page(request: Request, env: ResultsEnv, id?: string): Prom
   // 中身を書き換えたので、静的ファイルの ETag は付けない
   const headers = new Headers(out.headers);
   headers.delete("ETag");
-  return new Response(out.body, { status: out.status, headers });
+  return new Response(request.method === "HEAD" ? null : out.body, { status: out.status, headers });
 }
 
 /** カードに名前を並べる 1 位の人数の上限。これより多い同率 1 位は、人数だけを出す（一部の名前だけを選ばない） */
@@ -332,8 +332,9 @@ function sanitize(v: unknown): PublishedResults {
   });
   if (ranking.length === 0) throw new Error("ランキングが空です");
   const playedAt = str(o.playedAt, 40);
-  if (Number.isNaN(Date.parse(playedAt))) throw new Error("日時が正しくありません");
-  return { title: str(o.title, 200), playedAt, ranking };
+  const playedMs = Date.parse(playedAt);
+  if (Number.isNaN(playedMs)) throw new Error("日時が正しくありません");
+  return { title: str(o.title, 200), playedAt: new Date(playedMs).toISOString(), ranking };
 }
 
 function obj(v: unknown): Record<string, unknown> {
@@ -346,7 +347,8 @@ function arr(v: unknown, max: number): unknown[] {
 }
 function str(v: unknown, max: number): string {
   if (typeof v !== "string") throw new Error("採点結果の形式が正しくありません");
-  return v.slice(0, max);
+  const chars = [...v];
+  return chars.length > max ? chars.slice(0, max).join("") : v;
 }
 function int(v: unknown): number {
   if (!Number.isSafeInteger(v)) throw new Error("数値が正しくありません");

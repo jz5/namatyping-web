@@ -393,6 +393,8 @@ async function loadSong(source: FileSource, name: string): Promise<boolean> {
 
 // ---- セットリストと通しのランキング（Web 版で追加） ----
 
+/** セットリストを最後に描いたときの状態（renderButtons で、変わったときだけ描き直す） */
+let lastSetlistKey = "";
 const setlist = new SetlistPanel(game, $("setlist-panel"), {
   load: (item) => void loadSong(item.source, item.file),
   loaded: () => (loadedSong ? { ...loadedSong, level: game.difficulty?.level } : null),
@@ -434,7 +436,8 @@ async function applyLyrics(lyrics: Lyrics, seq: number): Promise<boolean> {
   mediaName = media.name;
   mediaIsVideo = isVideo;
   player.load(media, mediaIsVideo);
-  setSpeed(lyrics.speed);
+  // 速度 0 の歌詞ファイルでは止まったままになるので、1 倍で始める
+  setSpeed(lyrics.speed > 0 ? lyrics.speed : 1);
   player.pause();
   player.seek(0);
   renderButtons();
@@ -852,6 +855,14 @@ $("reset-colors").addEventListener("click", () => {
   game.updateSettings(Object.fromEntries(COLOR_KEYS.map((k) => [k, DEFAULT_SETTINGS[k]])) as Partial<Settings>);
   fillSettingsForm();
 });
+for (const b of document.querySelectorAll<HTMLButtonElement>(".chroma-preset")) {
+  b.addEventListener("click", () => {
+    const color = b.dataset.chroma;
+    if (!color) return;
+    game.updateSettings({ chromaColor: color });
+    $<HTMLInputElement>("chroma-color").value = color;
+  });
+}
 
 // フォントの選択（ログ・歌詞・ランキング・再生時間・曲名）
 const fontCatalog = new FontCatalog();
@@ -1118,7 +1129,11 @@ async function publishResults(): Promise<void> {
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; url?: string; error?: string };
     if (!res.ok || !body.id || !body.url) throw new Error(body.error ?? `公開できませんでした（${res.status}）`);
-    if (game.playing || (currentPlay?.id ?? null) !== playId) return;
+    if (game.playing || (currentPlay?.id ?? null) !== playId) {
+      // 送っている間に次の曲を始めた。公開はできているので、URL だけ知らせる（この曲の表示には出さない）
+      game.setStatus(`前の曲「${data.title}」の採点結果を公開しました: ${body.url}`);
+      return;
+    }
     published = { id: body.id, url: body.url };
     publishMessage("採点結果を公開しました。この URL を参加者に知らせてください（30 日で消えます）");
   } catch (e) {
@@ -1408,7 +1423,12 @@ function renderButtons(): void {
   set("stop", game.playing || screen.countingDown);
   set("show-lyrics", game.loaded);
   set("reload-lyrics", game.loaded && !game.playing);
-  setlist.render();
+  // セットリストは、再生中かどうかで押せるボタンが変わるときだけ描き直す
+  const setlistKey = `${game.playing}:${screen.countingDown}:${game.loaded}`;
+  if (setlistKey !== lastSetlistKey) {
+    lastSetlistKey = setlistKey;
+    setlist.render();
+  }
   liveIdInput.disabled = connecting;
   for (const [id, kind] of [["popout", "popup"], ["pip", "pip"]] as const) {
     const open = broadcast.isOpen && broadcast.currentKind === kind;
@@ -1445,6 +1465,9 @@ function renderDependentSettings(): void {
   if (download) download.disabled = !s.savePlays;
   const hideRatio = settingsForm.elements.namedItem("liveTopHideRatio") as HTMLSelectElement | null;
   if (hideRatio) hideRatio.disabled = !s.showLiveTop;
+  for (const el of document.querySelectorAll<HTMLInputElement | HTMLButtonElement>("#chroma-color-row input, #chroma-color-row button")) {
+    el.disabled = !s.separateMedia;
+  }
 }
 
 renderSettings();

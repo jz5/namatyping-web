@@ -56,19 +56,17 @@ function synthesizeOffThread(id: SoundId): Promise<{ channels: Float32Array[]; s
     const onMessage = (e: MessageEvent<{ id: SoundId; channels: Float32Array[]; sampleRate: number }>) => {
       if (e.data.id !== id) return;
       w.removeEventListener("message", onMessage);
+      w.removeEventListener("error", onError);
       resolve(e.data);
     };
+    const onError = () => {
+      // 壊れた Worker は使わない（次からはここで作る）
+      if (worker === w) worker = null;
+      w.removeEventListener("message", onMessage);
+      resolve(synthesize(id));
+    };
     w.addEventListener("message", onMessage);
-    w.addEventListener(
-      "error",
-      () => {
-        // 壊れた Worker は使わない（次からはここで作る）
-        if (worker === w) worker = null;
-        w.removeEventListener("message", onMessage);
-        resolve(synthesize(id));
-      },
-      { once: true },
-    );
+    w.addEventListener("error", onError, { once: true });
     w.postMessage({ id });
   });
 }
@@ -85,16 +83,20 @@ export class SoundBoard {
   private custom = new Map<SoundId, string>();
   private playing = new Map<AudioBufferSourceNode, SoundId>();
   private _volume = 0.6;
+  private initPromise: Promise<void> | null = null;
 
   constructor(private readonly store: SoundStore | null) {}
 
   /** 保存してある差し替えの名前を読む（起動時） */
-  async init(): Promise<void> {
-    if (!this.store) return;
-    for (const id of SOUND_IDS) {
-      const c = await this.store.get(id).catch(() => null);
-      if (c) this.custom.set(id, c.name);
-    }
+  init(): Promise<void> {
+    if (!this.store) return Promise.resolve();
+    this.initPromise ??= (async () => {
+      for (const id of SOUND_IDS) {
+        const c = await this.store!.get(id).catch(() => null);
+        if (c) this.custom.set(id, c.name);
+      }
+    })();
+    return this.initPromise;
   }
 
   /** 差し替えた音のファイル名。合成した音なら null */
@@ -149,7 +151,13 @@ export class SoundBoard {
 
   /** 鳴っている音をすべて止める */
   stopAll(): void {
-    for (const s of this.playing.keys()) s.stop();
+    for (const s of this.playing.keys()) {
+      try {
+        s.stop();
+      } catch {
+        // すでに止まっていれば何もしない
+      }
+    }
     this.playing.clear();
   }
 
@@ -157,7 +165,11 @@ export class SoundBoard {
   stop(id: SoundId): void {
     for (const [s, sid] of this.playing) {
       if (sid !== id) continue;
-      s.stop();
+      try {
+        s.stop();
+      } catch {
+        // すでに止まっていれば何もしない
+      }
       this.playing.delete(s);
     }
   }
@@ -206,6 +218,8 @@ export class SoundBoard {
 
   private async makeBuffer(id: SoundId): Promise<AudioBuffer> {
     const ctx = this.ctx!;
+    // 起動直後に鳴らした場合も、差し替えた音の一覧を読み終えてから選ぶ
+    if (this.initPromise) await this.initPromise;
     const gen = this.generation.get(id) ?? 0;
     let buffer: AudioBuffer | null = null;
     if (this.custom.has(id) && this.store) {

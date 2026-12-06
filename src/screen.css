@@ -34,7 +34,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  background: lime;
+  background: var(--chroma-color, lime);
 }
 .nt-chroma[hidden] {
   display: none;

@@ -82,6 +82,7 @@ export class BroadcastWindow {
   private kind: BroadcastKind = "popup";
   private closedTimer: number | undefined;
   private caption = { title: "", path: "" };
+  private opening: Promise<void> | null = null;
 
   constructor(
     private readonly screen: Screen,
@@ -102,7 +103,16 @@ export class BroadcastWindow {
     return this.kind;
   }
 
-  async open(kind: BroadcastKind): Promise<void> {
+  open(kind: BroadcastKind): Promise<void> {
+    if (this.opening) return this.opening;
+    const p = this.doOpen(kind).finally(() => {
+      if (this.opening === p) this.opening = null;
+    });
+    this.opening = p;
+    return p;
+  }
+
+  private async doOpen(kind: BroadcastKind): Promise<void> {
     const title = this.caption.title;
     if (this.isOpen) {
       if (this.kind === kind) {
