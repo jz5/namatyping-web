@@ -46,7 +46,7 @@
           <button id="toggle-test" type="button" role="menuitemcheckbox" aria-checked="false" aria-describedby="d-test"><i data-icon="flask"></i><span class="menu-text">テスト<small id="d-test">コメントを手で入れて動作を確かめるバーを出す</small></span><i data-icon="check" class="menu-check"></i></button>
           <button id="demo" type="button" role="menuitem" aria-describedby="d-demo"><i data-icon="demo"></i><span class="menu-text">デモ…<small id="d-demo">ダミーの参加者で、ランキングや採点結果まで試す</small></span></button>
           <hr />
-          <button id="open-records-tool" type="button" role="menuitem" aria-describedby="d-records"><i data-icon="table"></i><span class="menu-text">採点・記録ツール<small id="d-records">控えた採点結果を、配信ごとの合計などで見る（別のタブ）</small></span></button>
+          <button id="open-records-tool" type="button" role="menuitem" aria-describedby="d-records"><i data-icon="table"></i><span class="menu-text">採点・記録ツール<small id="d-records">保存した採点結果を、配信ごとの合計などで見る（別のタブ）</small></span></button>
           <button id="gen-repl" type="button" role="menuitem" aria-describedby="d-repl"><i data-icon="file"></i><span class="menu-text">置換ファイル生成…<small id="d-repl">歌詞ファイル（.lrc）から置換ファイルを作る</small></span></button>
         </div>
         <button id="settings" type="button" class="icon-only" title="設定：画面の大きさ、フォント、画像・動画の表示方法など" aria-label="設定"><i data-icon="settings"></i></button>
@@ -277,10 +277,10 @@
             <label class="field row"><input name="showSongInfo" type="checkbox" /> 曲を読み込んだら、曲名・難易度・この曲の最高点を画面に出す</label>
             <label class="field row"><input name="showRecordBadges" type="checkbox" /> ランキングに「自己ベスト」「最高点」の印を付ける</label>
             <fieldset class="field group-box">
-              <legend>採点結果の控え</legend>
-              <label class="field row"><input name="savePlays" type="checkbox" /> 1 曲ごとの採点結果を、このブラウザの中に自動で残す</label>
+              <legend>採点結果の保存</legend>
+              <label class="field row"><input name="savePlays" type="checkbox" /> 1 曲ごとの採点結果を、このブラウザの中に自動で保存する</label>
               <label class="field row indent"><input name="downloadPlays" type="checkbox" /> ファイルとしても自動でダウンロードする（1 曲ごとに 1 ファイル）</label>
-              <small>番組に接続して流した曲（とデモ）の、順位・点数・名前・判定の数を、ランキングを出すときに残します。コメントの中身は残しません。次の曲を流しても消えません。「採点・記録ツール」で、配信ごとの合計や、何回かの配信を合わせた合計を見たり、ダウンロードしたファイルを開いたりできます。</small>
+              <small>番組に接続して流した曲（とデモ）の、順位・点数・名前・判定の数を、曲を終えて採点したときに保存します。参加者のコメントは保存しません。次の曲を流しても消えません。「採点・記録ツール」で、配信ごとの合計や、何回かの配信を合わせた合計を見たり、ダウンロードしたファイルを開いたりできます。</small>
               <div class="field row"><button id="settings-records-tool" type="button"><i data-icon="table"></i>採点・記録ツールを開く</button></div>
             </fieldset>
             <fieldset class="field group-box">
@@ -297,7 +297,7 @@
             <fieldset class="field group-box">
               <legend>このブラウザのデータ</legend>
               <div class="field row"><button id="reset-all" type="button" class="danger-text"><i data-icon="trash"></i>すべてのデータを消す</button></div>
-              <small>ニコニコからログアウトし、このブラウザに保存した設定・曲ごとの記録・採点結果の控え・差し替えた効果音をすべて消して、最初の状態に戻します。共用のパソコンで使い終わったときなどに使ってください。公開した採点結果はサーバーにあるので、ここでは消えません（30 日で消えます）。</small>
+              <small>ニコニコからログアウトし、このブラウザに保存した設定・曲ごとの記録・保存した採点結果・差し替えた効果音をすべて消して、最初の状態に戻します。共用のパソコンで使い終わったときなどに使ってください。公開した採点結果はサーバーにあるので、ここでは消えません（30 日で消えます）。</small>
             </fieldset>
           </div>
         </div>
@@ -376,7 +376,7 @@
         </div>
         <div class="buttons">
           <button id="clear-records" type="button" class="start" title="記録をクリア：前回順位と、通しの合計点数を消します"><i data-icon="trash"></i>記録をクリア</button>
-          <button id="results-tool" type="button" title="採点・記録ツール：控えた採点結果を、配信ごとの合計などで見ます（別のタブ）"><i data-icon="table"></i>採点・記録ツール</button>
+          <button id="results-tool" type="button" title="採点・記録ツール：保存した採点結果を、配信ごとの合計などで見ます（別のタブ）"><i data-icon="table"></i>採点・記録ツール</button>
           <button id="copy-results" type="button" title="コピー：順位・点数・名前・ユーザー ID を、表計算ソフトに貼れる形でコピーします"><i data-icon="copy"></i>コピー</button>
           <button value="close">閉じる</button>
         </div>

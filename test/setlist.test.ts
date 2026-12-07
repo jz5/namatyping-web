@@ -60,4 +60,31 @@ describe("セットリスト", () => {
     // カウントダウン中は「終了して次の曲へ」は出さない（再生中だけ出す）
     expect(root.querySelector<HTMLElement>(".setlist-finish")!.parentElement!.hidden).toBe(true);
   });
+  it("通しの合計の曲数に、流している途中の曲は数えない（点数は曲を終えてから足すため）", () => {
+    const game = new Game();
+    const root = document.createElement("aside");
+    const panel = new SetlistPanel(game, root, {
+      load() {},
+      loaded: () => null,
+      clearRecords() {},
+      finishAndNext() {},
+    });
+    const info = () => [...root.querySelectorAll("p")].map((p) => p.textContent ?? "");
+    panel.render();
+    expect(info()).toContain("まだ曲を流していません");
+    // 1 曲目を流している途中
+    game.songsInTotal = 1;
+    game.playing = true;
+    panel.render();
+    expect(info()).toContain("曲を終えると、合計に入ります");
+    // 1 曲目を終えた
+    game.playing = false;
+    panel.render();
+    expect(info()).toContain("1 曲・0 人の合計");
+    // 2 曲目を流している途中は、終えた 1 曲だけ
+    game.songsInTotal = 2;
+    game.playing = true;
+    panel.render();
+    expect(info()).toContain("1 曲・0 人の合計");
+  });
 });

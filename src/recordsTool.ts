@@ -1,10 +1,10 @@
 /**
  * 採点・記録ツール（play/records.html。Web 版で追加）
  *
- * 配信ごとの採点結果：1 曲ごとの採点結果の控え（src/plays.ts）を、配信（番組）ごとに並べる。
+ * 配信ごとの採点結果：1 曲ごとに保存した採点結果（src/plays.ts）を、配信（番組）ごとに並べる。
  *   1 曲を選ぶとその曲の採点結果、2 曲以上を選ぶと参加者ごとの合計のランキング。
  *   配信をまたいで選べるので、枠を取り直したときなども合わせて数えられる。
- *   ダウンロードした採点結果のファイルを開くと、このブラウザの控えに取り込む。
+ *   ダウンロードした採点結果のファイルを開くと、このブラウザに取り込む。
  * 曲ごとの記録：曲ごとの点数の記録（src/records.ts）を見る。
  */
 import { applyIcons } from "./icons";
@@ -90,7 +90,7 @@ async function reload(): Promise<void> {
   try {
     all = await store.all();
   } catch (e) {
-    status(`控えを読めませんでした（${e instanceof Error ? e.message : String(e)}）`, true);
+    status(`保存した採点結果を読めませんでした（${e instanceof Error ? e.message : String(e)}）`, true);
     all = [];
   }
   const ids = new Set(all.map((p) => p.id));
@@ -530,7 +530,7 @@ void (async () => {
   }
 })();
 
-// 本体のタブで曲を流して控えや記録が増えたら、このタブに戻ってきたときに読み直す
+// 本体のタブで曲を流して採点結果や記録が増えたら、このタブに戻ってきたときに読み直す
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   void reload();

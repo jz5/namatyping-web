@@ -1,11 +1,11 @@
 /**
- * 1 曲ごとの採点結果の控え（Web 版で追加）
+ * 1 曲ごとの採点結果の保存（Web 版で追加）
  *
- * 番組に接続して曲を流すと、ランキングを出すときに採点結果（順位・点数・名前・判定の数）を
+ * 番組に接続して曲を流すと、曲を終えて採点したときに採点結果（順位・点数・名前・判定の数）を
  * このブラウザの中（IndexedDB の plays）に自動で残す。次の曲を流しても消えない。
  * 設定で、1 曲ごとにファイル（JSON）としてダウンロードもできる。
  *
- * コメントの中身は残さない（歌詞を書き写したことになるのと、量が多くなるため）。判定の数だけ残す。
+ * 参加者のコメントは残さない（歌詞を書き写したことになるのと、量が多くなるため）。判定の数だけ残す。
  * 1 曲 1 人あたり 100 バイトほど。100 人で 1 曲 10 KB くらい。
  *
  * 採点・記録ツール（play/records.html）で、配信ごとの合計や、何回かの配信を合わせた合計を見られる。
@@ -27,7 +27,7 @@ export interface PlayEntry {
 }
 
 export interface PlayLog {
-  /** 控えの ID（曲を流し始めた時刻と乱数） */
+  /** 保存した採点結果の ID（曲を流し始めた時刻と乱数） */
   id: string;
   /** 曲を流し始めた時刻（ISO 8601） */
   startedAt: string;
@@ -58,7 +58,7 @@ export function playsFile(plays: PlayLog[], at: string): PlaysFile {
   return { app: "namatyping-web", kind: "plays", version: 1, exportedAt: at, plays };
 }
 
-/** 読み込んだファイルから控えを取り出す。おかしければ例外 */
+/** 読み込んだファイルから採点結果を取り出す。おかしければ例外 */
 export function parsePlaysFile(text: string): PlayLog[] {
   let data: Partial<PlaysFile>;
   try {
@@ -96,7 +96,7 @@ export interface Broadcast {
   plays: PlayLog[];
 }
 
-/** 控えを配信（番組）ごとにまとめる。いちばん新しい曲がある配信が先 */
+/** 採点結果を配信（番組）ごとにまとめる。いちばん新しい曲がある配信が先 */
 export function groupByBroadcast(plays: PlayLog[]): Broadcast[] {
   const map = new Map<string, Broadcast>();
   for (const p of [...plays].sort((a, b) => compareStr(a.startedAt, b.startedAt))) {

@@ -162,7 +162,7 @@ export class SetlistPanel {
     for (const t of [
       "流す曲を順に読み込み、そのつど「今の曲を追加」を押す",
       "1 曲目の曲名を押して読み込み、「開始」",
-      "曲が終わったら「終了」。ランキングが出る",
+      "曲が終わったら「終了してランキング」。ランキングが出る",
       "「次の曲を読み込む」→「開始」をくり返す",
       "最後に「通しのランキングを表示」で、全曲の合計点数のランキング",
     ]) {
@@ -298,7 +298,9 @@ export class SetlistPanel {
     this.nextInfo.hidden = this.nextInfo.textContent === "";
     if (!this.stepsTouched) this.steps.open = this.list.items.length === 0;
     const people = [...g.members.values()].filter((m) => m.totalScore > 0).length;
-    this.totalInfo.textContent = g.songsInTotal > 0 ? `${g.songsInTotal} 曲・${people} 人の合計` : "まだ曲を流していません";
+    // 流している曲は、終えるまで点数が合計に入らないので数えない
+    const songs = g.songsInTotal - (g.playing ? 1 : 0);
+    this.totalInfo.textContent = songs > 0 ? `${songs} 曲・${people} 人の合計` : g.playing ? "曲を終えると、合計に入ります" : "まだ曲を流していません";
     this.totalButton.disabled = busy || people === 0;
     this.resetButton.disabled = busy || !g.hasRecords;
   }

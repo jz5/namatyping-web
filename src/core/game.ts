@@ -157,7 +157,7 @@ export type GameEvent =
   | "status"
   | "settings"
   | "rankingStart" // ランキングを出し始めた（Web 版で追加。演出に使う）
-  | "songScored" // 曲の採点を終えた（Web 版で追加。ランキングを出さないときも。記録と控えに使う）
+  | "songScored" // 曲の採点を終えた（Web 版で追加。ランキングを出さないときも。記録と採点結果の保存に使う）
   | "reveal" // 1 人出した。lastRevealed がその人
   | "rankingEnd" // 全員を出し終えた
   | "live"; // プレイ中の点数・参加人数が変わった（Web 版で追加）

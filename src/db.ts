@@ -2,7 +2,7 @@
  * ブラウザの中の保存場所（IndexedDB。Web 版で追加）
  *   - sounds：差し替えた効果音（src/sounds.ts）
  *   - records：曲ごとの点数の記録（src/records.ts）
- *   - plays：1 曲ごとの採点結果の控え（src/plays.ts）
+ *   - plays：1 曲ごとの採点結果（src/plays.ts）
  *   - setlist：セットリストのファイルハンドル（src/setlistStore.ts）
  */
 export const DB_NAME = "namatyping";

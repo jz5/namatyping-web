@@ -132,7 +132,7 @@ setInterval(() => {
 
 let receiver: CommentReceiver | null = null;
 let connectedProgram = ""; // 接続中の番組 ID（表示用）
-let connectedProgramTitle = ""; // 接続中の番組のタイトル（採点結果の控えに残す）
+let connectedProgramTitle = ""; // 接続中の番組のタイトル（保存する採点結果に入れる）
 let connecting = false;
 /** 接続試行の連番（接続中に切断・ログアウトされたら、古い非同期処理を捨てる） */
 let connectSeq = 0;
@@ -1801,11 +1801,11 @@ game.on("state", () => {
   if (game.playing) recordedResults = null;
 });
 
-// ---- 1 曲ごとの採点結果の控え（Web 版で追加。src/plays.ts） ----
+// ---- 1 曲ごとの採点結果の保存（Web 版で追加。src/plays.ts） ----
 
 const plays = typeof indexedDB === "undefined" ? null : indexedDbPlays();
 /**
- * 今流している（最後に流した）曲の控え。曲を流し始めるたびに作り直す。
+ * 今流している（最後に流した）曲の採点結果の保存先。曲を流し始めるたびに作り直す。
  * program は流し始めたときに接続していた番組（採点結果を公開するとき、同じ放送の結果をまとめるのに使う）
  */
 let currentPlay: { id: string; startedAt: string; downloaded: boolean; program: string; programTitle: string } | null = null;
@@ -1824,7 +1824,7 @@ game.on("state", () => {
   wasPlaying = game.playing;
 });
 
-/** 曲のランキングを出すときに、採点結果を控える（番組に接続して遊んだ曲と、デモ）。同じ回は上書きする */
+/** 曲を終えて採点したときに、採点結果を保存する（番組に接続して遊んだ曲と、デモ）。同じ回は上書きする */
 async function savePlay(force = false): Promise<void> {
   const cur = currentPlay;
   if (!plays || !cur || !game.settings.savePlays) return;
@@ -1862,7 +1862,7 @@ async function savePlay(force = false): Promise<void> {
   try {
     await plays.put(log);
   } catch (e) {
-    game.setStatus(`採点結果を控えられませんでした（${e instanceof Error ? e.message : String(e)}）`);
+    game.setStatus(`採点結果を保存できませんでした（${e instanceof Error ? e.message : String(e)}）`);
     return;
   }
   if (game.settings.downloadPlays && !cur.downloaded) {
@@ -1938,7 +1938,7 @@ $("reset-all").addEventListener("click", async () => {
   }
   const ok = await confirmAction(
     "このブラウザのデータをすべて消しますか？",
-    "ニコニコからログアウトし、設定・曲ごとの記録・採点結果の控え・差し替えた効果音・保存したセットリストをすべて消して、ページを読み直します。消したデータは元に戻せません。公開した採点結果はサーバーにあるので消えません（取り消す場合は、先に取り消してください）。",
+    "ニコニコからログアウトし、設定・曲ごとの記録・保存した採点結果・差し替えた効果音・保存したセットリストをすべて消して、ページを読み直します。消したデータは元に戻せません。公開した採点結果はサーバーにあるので消えません（取り消す場合は、先に取り消してください）。",
     "すべて消す",
   );
   if (!ok) return;
