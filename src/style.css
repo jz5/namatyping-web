@@ -781,7 +781,7 @@ td {
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
-/* 列の幅を決めておき、長い名前や言葉は「…」で切る（選んだ人によって表の幅が変わらないように） */
+/* 列の幅を決めておき、長い名前やコメントは「…」で切る（選んだ人によって表の幅が変わらないように） */
 .rank-table,
 .result-table {
   table-layout: fixed;

@@ -280,7 +280,7 @@
               <legend>採点結果の控え</legend>
               <label class="field row"><input name="savePlays" type="checkbox" /> 1 曲ごとの採点結果を、このブラウザの中に自動で残す</label>
               <label class="field row indent"><input name="downloadPlays" type="checkbox" /> ファイルとしても自動でダウンロードする（1 曲ごとに 1 ファイル）</label>
-              <small>番組に接続して流した曲（とデモ）の、順位・点数・名前・判定の数を、ランキングを出すときに残します。打ったコメントの中身は残しません。次の曲を流しても消えません。「採点・記録ツール」で、配信ごとの合計や、何回かの配信を合わせた合計を見たり、ダウンロードしたファイルを開いたりできます。</small>
+              <small>番組に接続して流した曲（とデモ）の、順位・点数・名前・判定の数を、ランキングを出すときに残します。コメントの中身は残しません。次の曲を流しても消えません。「採点・記録ツール」で、配信ごとの合計や、何回かの配信を合わせた合計を見たり、ダウンロードしたファイルを開いたりできます。</small>
               <div class="field row"><button id="settings-records-tool" type="button"><i data-icon="table"></i>採点・記録ツールを開く</button></div>
             </fieldset>
             <fieldset class="field group-box">
@@ -356,7 +356,7 @@
               <div class="table-wrap">
                 <table class="result-table">
                   <colgroup><col class="c-no"><col class="c-rating"><col></colgroup>
-                  <thead><tr><th>No</th><th>判定</th><th>打った言葉</th></tr></thead>
+                  <thead><tr><th>No</th><th>判定</th><th>コメント</th></tr></thead>
                   <tbody id="result-body"></tbody>
                 </table>
               </div>
@@ -372,7 +372,7 @@
             <button id="show-qr" type="button" aria-pressed="false" title="QR コード：採点結果の URL を、配信用の画面の右下に QR コードで表示します。参加者がスマホで読み取れます"><i data-icon="qr"></i>配信画面に QR コード</button>
             <button id="unpublish-results" type="button">公開をやめる</button>
           </span>
-          <small id="publish-note">採点結果のページを作り、参加者が URL や QR コードで見られるようにします。名前・得点・判定の履歴を公開し、ユーザー ID と打った言葉は公開しません。30 日で消えます。</small>
+          <small id="publish-note">採点結果のページを作り、参加者が URL や QR コードで見られるようにします。名前・得点・判定の履歴を公開し、ユーザー ID とコメントは公開しません。30 日で消えます。</small>
         </div>
         <div class="buttons">
           <button id="clear-records" type="button" class="start" title="記録をクリア：前回順位と、通しの合計点数を消します"><i data-icon="trash"></i>記録をクリア</button>

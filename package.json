@@ -1,7 +1,7 @@
 {
   "name": "namatyping-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MS-PL",
   "repository": "github:jz5/namatyping-web",
   "type": "module",

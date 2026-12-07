@@ -1282,7 +1282,7 @@ function lineTime(lineIndex: number | undefined): number | null {
   return line && lyrics ? Math.max(0, Math.round((line.timePosition + lyrics.offset) * 10) / 10) : null;
 }
 
-/** 公開する採点結果（名前・得点・判定の履歴。打った言葉とユーザー ID は含めない） */
+/** 公開する採点結果（名前・得点・判定の履歴。コメントとユーザー ID は含めない） */
 function resultsData() {
   return {
     title: game.lyricTitle,
@@ -1293,7 +1293,7 @@ function resultsData() {
       score: u.score,
       previousRank: u.previousRank,
       totalScore: u.totalScore,
-      // 打った言葉は送らない（歌詞をサーバーに置かないため）。代わりに歌詞の何行目・何語目か、その行の時間を送る
+      // コメントは送らない（歌詞をサーバーに置かないため）。代わりに歌詞の何行目・何語目か、その行の時間を送る
       results: u.scoringResults.map((r) => ({
         no: r.commentNo ?? null,
         rating: r.rating,

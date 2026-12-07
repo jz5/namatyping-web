@@ -51,7 +51,7 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 | 番組の WebSocket（`startWatching` → `messageServer`） | ブラウザから直接接続 |
 | OAuth API で WebSocket の接続先を取る（`wsendpoint`） | Worker（`/play/api/wsendpoint`） |
 | コメントの取得（NDGR メッセージサーバー `mpn.live.nicovideo.jp`） | Worker が中身に触れずに素通し（`/play/api/mpn`）。protobuf の解釈はブラウザ |
-| 採点結果の公開（`/play/api/results`・`/play/r/<ID>`） | Worker。KV（`RESULTS`）に 30 日保存。ログインした人だけが公開でき、1 人 1 日 50 回まで。打った言葉は送らない（歌詞をサーバーに置かないため）。代わりに歌詞の何行目・何語目かと時間を送る |
+| 採点結果の公開（`/play/api/results`・`/play/r/<ID>`） | Worker。KV（`RESULTS`）に 30 日保存。ログインした人だけが公開でき、1 人 1 日 50 回まで。コメントは送らない（歌詞をサーバーに置かないため）。代わりに歌詞の何行目・何語目かと時間を送る |
 | ニコニコ OAuth（ログイン・トークン更新） | Worker（`/play/login`・`/oauth`） |
 
 中継（`/play/api/program`・`wsendpoint`・`mpn`）は、ほかのサイトのページから呼ばれたもの（`Sec-Fetch-Site`・`Origin` で見分ける）を断ります。ブラウザ以外からの呼び出しは、これでは防げません。

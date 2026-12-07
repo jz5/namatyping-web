@@ -43,7 +43,7 @@ interface Results {
 const $ = (id: string) => document.getElementById(id)!;
 const RATING_LABEL: Record<string, string> = { Great: "Great!", Good: "Good!", Skip: "スキップ", None: "外れ" };
 
-/** 歌詞の場所。打った言葉は公開しないので、何行目・何語目かで示す */
+/** 歌詞の場所。コメントは公開しないので、何行目・何語目かで示す */
 function place(v: Verdict): string {
   if (v.line === null) return "";
   const at = v.word === null ? `${v.line + 1} 行目` : `${v.line + 1} 行目の ${v.word + 1} 語目`;
@@ -86,7 +86,7 @@ function showDetail(entry: Entry, row: HTMLTableRowElement, scroll = true): void
       return tr;
     }),
   );
-  // X にポストする文（打った言葉は入れない）。デモの見本は公開していないので出さない
+  // X にポストする文（コメントは入れない）。デモの見本は公開していないので出さない
   const share = $("share-x") as HTMLAnchorElement;
   share.hidden = isDemo;
   if (!isDemo) {

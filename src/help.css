@@ -144,3 +144,20 @@ pre {
   max-height: 24em;
   overflow: auto;
 }
+
+/* 画面の画像 */
+figure {
+  margin: 16px 0 20px;
+}
+figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+figcaption {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}

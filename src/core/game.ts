@@ -13,7 +13,7 @@ import { DEFAULT_SETTINGS, LIMITS, type Settings } from "./settings";
 import { roundHalfEven, toHiragana, toLyricsWords } from "./text";
 
 export const APP_TITLE = "ニコ生タイピング";
-export const APP_VERSION = "Web 0.1.0";
+export const APP_VERSION = "Web 0.2.0";
 
 /** コメントの送り主の種類（ニコ生の premium 属性の値） */
 export enum ChatSource {
