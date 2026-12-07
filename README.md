@@ -80,6 +80,7 @@ Windows 版はウィンドウそのものをキャプチャして配信します
 | `src/records.ts` | 曲ごとの点数の記録（自己ベスト・最高点）と書き出し・読み込み | （Web 版で追加） |
 | `src/plays.ts` | 1 曲ごとの採点結果の保存（自動の保存・ダウンロード）と、配信ごとのまとめ・合計 | （Web 版で追加） |
 | `src/recordsTool.ts` | 採点・記録ツール（`play/records.html`） | （Web 版で追加） |
+| `src/autoPublish.ts` | 採点結果の自動公開（1 回公開した放送では、曲を終えるたびに公開する） | （Web 版で追加） |
 | `src/db.ts` | ブラウザの中の保存場所（IndexedDB。効果音の差し替え・記録・採点結果） | （Web 版で追加） |
 | `src/help.ts` | ヘルプ（`play/help.html`）のタブ | （Web 版で追加） |
 | `src/qr.ts` | 採点結果の URL の QR コード（qrcode-generator を使う） | （Web 版で追加） |
@@ -136,6 +137,7 @@ npm test
 | `test/rankBadge.test.ts` | カップと順位の上がり下がり |
 | `test/effects.test.ts` | 紙吹雪と効果音 |
 | `test/setlist.test.ts` | セットリストの並び |
+| `test/autoPublish.test.ts` | 採点結果の自動公開のオン・オフと、送る中身の預かり |
 | `test/plays.test.ts` | 採点結果の保存（配信ごとのまとめ・何曲かの合計・ファイル） |
 | `test/lyricsMedia.test.ts` | XML が指す動画・音声がないときに、同じ名前のものを使うこと |
 | `test/songInfo.test.ts` | 曲を見分けるキーと難易度 |

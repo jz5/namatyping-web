@@ -31,6 +31,7 @@ import { resetBrowserData } from "./reset";
 import { countUnreplacedWords, hasUnreplacedKanji, missingReplTemplate, splitKanjiSegments } from "./replCheck";
 import { AutoStopController } from "./autoStop";
 import { participantId, programSalt } from "./participantId";
+import { AutoPublish } from "./autoPublish";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -1117,9 +1118,11 @@ const rankBody = $("rank-body");
 const resultBody = $("result-body");
 function renderResults(): void {
   const count = game.songResults.length;
-  const parts = [game.lyricTitle || "（曲名なし）", `${count} 人`];
-  if (game.difficulty) parts.push(`難易度 ${stars(game.difficulty.level)}（1 秒に ${game.difficulty.speed} 文字）`);
-  if (game.songBest) parts.push(`この曲の最高点 ${game.songBest.score}点（${game.songBest.name}）`);
+  // 採点を終えた曲の情報を出す（セットリストで次の曲を読み込んでいても、その曲ではなく）
+  const song = game.scoredSong;
+  const parts = [song?.title || "（曲名なし）", `${count} 人`];
+  if (song?.difficulty) parts.push(`難易度 ${stars(song.difficulty.level)}（1 秒に ${song.difficulty.speed} 文字）`);
+  if (song?.best) parts.push(`この曲の最高点 ${song.best.score}点（${song.best.name}）`);
   resultsCaption.textContent = count === 0 ? "まだ採点結果はありません" : parts.join("・");
   rankBody.replaceChildren(
     ...game.songResults.map((u) => {
@@ -1184,7 +1187,7 @@ $("results").addEventListener("click", () => {
   renderResults();
   renderPublish();
   if (!published) {
-    $("publish-note").textContent = isDemoResult() ? DEMO_NOTE : PUBLISH_NOTE;
+    $("publish-note").textContent = isDemoScored() ? DEMO_NOTE : PUBLISH_NOTE;
     $("publish-note").classList.remove("error");
   }
   $<HTMLDialogElement>("results-dialog").showModal();
@@ -1240,6 +1243,10 @@ $("clear-records").addEventListener("click", () => void clearRecords());
 // ---- 採点結果の公開（Web 版で追加） ----
 
 let published: { id: string; url: string } | null = null;
+/** 自動の公開（src/autoPublish.ts）。番組に接続して 1 回公開した放送では、曲を終えるたびに公開する */
+const autoPublish = new AutoPublish<PublishJob>();
+/** QR コードを出していたか。自動で公開したら、次の曲の結果でも出す */
+let qrWanted = false;
 /** 採点結果の公開リクエスト送信中（ランキング表示の更新でボタンが再度押せないようにする） */
 let publishing = false;
 const PUBLISH_NOTE = $("publish-note").textContent ?? "";
@@ -1251,6 +1258,8 @@ function publishMessage(message: string, isError = false): void {
 }
 let playedAt = new Date();
 game.on("state", () => {
+  // ランキングを出し終える前に次の曲を始めたら、預かっていた前の曲の自動の公開をここで送る
+  if (game.playing) flushAutoPublish();
   // 新しく曲を始めたら、前の曲の公開状態は表示しない
   if (game.playing && published) {
     published = null;
@@ -1262,6 +1271,8 @@ game.on("state", () => {
 
 /** デモの採点結果か（サーバーには送らず、このブラウザの中だけで公開したことにする） */
 const isDemoResult = () => game.lyrics?.source.label === DEMO_LABEL;
+/** 採点を終えた曲（公開する曲）がデモか。次の曲を読み込んでいても、採点した曲で決める */
+const isDemoScored = () => game.scoredSong?.lyrics.source.label === DEMO_LABEL;
 const DEMO_NOTE = "デモの採点結果は、サーバーには送らず、このブラウザの中だけで公開の流れを試せます（ログインは要りません）。参加者が見るページ・QR コードも、ふだんと同じように出ます。";
 
 function renderPublish(): void {
@@ -1273,19 +1284,22 @@ function renderPublish(): void {
   link.href = published?.url ?? "";
   link.textContent = published?.url ?? "";
   $("show-qr").setAttribute("aria-pressed", String(screen.resultsQrShown));
+  const program = publishProgram();
+  $("auto-publish-row").hidden = !program || isDemoScored();
+  $<HTMLInputElement>("auto-publish").checked = autoPublish.isOn(program);
 }
 
-/** 歌詞の行が出る、曲の中の時間（秒） */
+/** 採点を終えた曲で、歌詞の行が出る、曲の中の時間（秒） */
 function lineTime(lineIndex: number | undefined): number | null {
-  const lyrics = game.lyrics;
+  const lyrics = game.scoredSong?.lyrics;
   const line = lineIndex === undefined ? undefined : lyrics?.lines[lineIndex];
   return line && lyrics ? Math.max(0, Math.round((line.timePosition + lyrics.offset) * 10) / 10) : null;
 }
 
-/** 公開する採点結果（名前・得点・判定の履歴。コメントとユーザー ID は含めない） */
+/** 公開する採点結果（名前・点数・判定の履歴。コメントとユーザー ID は含めない） */
 function resultsData() {
   return {
-    title: game.lyricTitle,
+    title: game.scoredSong?.title ?? "",
     playedAt: playedAt.toISOString(),
     ranking: game.songResults.map((u) => ({
       rank: u.rank,
@@ -1315,22 +1329,21 @@ function participantIds(program: string): Promise<string[]> {
   return Promise.all(game.songResults.map((u) => participantId(salt, u.id)));
 }
 
-async function publishResults(): Promise<void> {
-  if (publishing || published) return;
-  if (isDemoResult()) {
-    publishDemo();
-    renderPublish();
-    return;
-  }
-  if (!loggedIn) {
-    publishMessage("採点結果を公開するには、ニコニコにログインしてください", true);
-    return;
-  }
-  const playId = currentPlay?.id ?? null;
-  // 曲を流した番組の ID も送る（流したあとで配信を終えて公開しても、その放送にまとまるように。途中で接続したなら今の番組）。
-  // サーバーは同じ放送の結果をまとめるのに使い、番組 ID そのものは保存しない
-  const program = (currentPlay?.program || (receiver && game.connected ? connectedProgram : "")) || undefined;
-  const data = resultsData();
+/** 公開する番組：曲を流した番組（流したあとで配信を終えて公開しても、その放送にまとまるように。途中で接続したなら今の番組） */
+function publishProgram(): string {
+  return currentPlay?.program || (receiver && game.connected ? connectedProgram : "");
+}
+
+/** 公開して送る中身。採点した時点で作るので、あとで送っても次の曲の内容は混ざらない */
+interface PublishJob {
+  playId: string | null;
+  program: string | undefined;
+  data: ReturnType<typeof resultsData>;
+  pids: Promise<string[] | null>;
+}
+
+function makePublishJob(): PublishJob {
+  const program = publishProgram() || undefined;
   // 放送にまとまるときは、合計ランキング用の仮 ID を付ける（resultsData() と同じ時点の参加者で作る）。
   // 作れなかったら（localStorage や crypto.subtle が使えないなど）仮 ID なしで公開する。合計ランキングは名前でまとめる
   let pids: Promise<string[] | null> = Promise.resolve(null);
@@ -1339,33 +1352,101 @@ async function publishResults(): Promise<void> {
   } catch {
     // 仮 ID なし
   }
+  return { playId: currentPlay?.id ?? null, program, data: resultsData(), pids };
+}
+
+/** 「参加者に公開」を押した */
+async function publishResults(): Promise<void> {
+  if (publishing || published) return;
+  if (isDemoScored()) {
+    publishDemo();
+    renderPublish();
+    return;
+  }
+  if (!loggedIn) {
+    publishMessage("採点結果を公開するには、ニコニコにログインしてください", true);
+    return;
+  }
+  // 自動の公開を待っている分は送らない（同じ曲を 2 度公開しない）
+  autoPublish.clear();
+  await sendPublish(makePublishJob(), false);
+}
+
+/**
+ * 採点結果をサーバーに送って公開する。auto は自動の公開。
+ * 番組 ID も送る。サーバーは同じ放送の結果をまとめるのに使い、番組 ID そのものは保存しない
+ */
+async function sendPublish(job: PublishJob, auto: boolean): Promise<void> {
+  if (publishing) return;
+  const sameSong = () => !game.playing && (currentPlay?.id ?? null) === job.playId;
+  if (auto && !loggedIn) {
+    game.setStatus(`「${job.data.title}」の採点結果を自動で公開できませんでした（ニコニコにログインしてください）`);
+    return;
+  }
   publishing = true;
   renderPublish();
   try {
-    const ids = await pids;
+    const ids = await job.pids;
+    const data = job.data;
     if (ids) data.ranking.forEach((r, i) => Object.assign(r, { pid: ids[i] }));
     const res = await fetch("/play/api/results", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...data, program }),
+      body: JSON.stringify({ ...data, program: job.program }),
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; url?: string; error?: string };
     if (!res.ok || !body.id || !body.url) throw new Error(body.error ?? `公開できませんでした（${res.status}）`);
-    if (game.playing || (currentPlay?.id ?? null) !== playId) {
+    const how = auto ? "自動で公開しました" : "公開しました";
+    if (!sameSong()) {
       // 送っている間に次の曲を始めた。公開はできているので、URL だけ知らせる（この曲の表示には出さない）
-      game.setStatus(`前の曲「${data.title}」の採点結果を公開しました: ${body.url}`);
+      game.setStatus(`前の曲「${data.title}」の採点結果を${how}: ${body.url}`);
       return;
     }
     published = { id: body.id, url: body.url };
-    publishMessage("採点結果を公開しました。この URL を参加者に知らせてください（30 日で消えます）");
+    if (auto) {
+      if (qrWanted) screen.setResultsQr(body.url);
+      publishMessage(`「${data.title}」の採点結果を自動で公開しました: ${body.url}`);
+    } else if (autoPublish.published(job.program)) {
+      publishMessage("採点結果を公開しました。この URL を参加者に知らせてください（30 日で消えます）。この放送では、次の曲から、曲を終えるたびに自動で公開します");
+    } else {
+      publishMessage("採点結果を公開しました。この URL を参加者に知らせてください（30 日で消えます）");
+    }
   } catch (e) {
-    if (game.playing || (currentPlay?.id ?? null) !== playId) return;
-    publishMessage(e instanceof Error ? e.message : String(e), true);
+    const message = e instanceof Error ? e.message : String(e);
+    if (auto) game.setStatus(`「${job.data.title}」の採点結果を自動で公開できませんでした（${message}）`);
+    if (!sameSong()) return;
+    publishMessage(auto ? `採点結果を自動で公開できませんでした（${message}）` : message, true);
   } finally {
     publishing = false;
     renderPublish();
+    // 送っている間に、次の曲の自動の公開を預かっていたら送る（ランキングを出している間は、出し終えてから）
+    if (!game.rankingInProgress) flushAutoPublish();
   }
 }
+
+// ---- 自動の公開（src/autoPublish.ts） ----
+
+/** 曲を採点した。自動で公開する放送なら中身を預かり、ランキングを出し終えたら送る */
+function queueAutoPublish(): void {
+  const program = publishProgram();
+  if (!autoPublish.isOn(program) || isDemoScored() || game.songResults.length === 0 || published) return;
+  autoPublish.hold(makePublishJob());
+  if (!game.rankingInProgress) flushAutoPublish();
+}
+function flushAutoPublish(): void {
+  // ほかの公開を送っている間は預かったままにして、送り終えてから送る（sendPublish の finally）
+  if (publishing) return;
+  const job = autoPublish.take();
+  if (job) void sendPublish(job, true);
+}
+game.on("rankingEnd", flushAutoPublish);
+$<HTMLInputElement>("auto-publish").addEventListener("change", (e) => {
+  const program = publishProgram();
+  const on = (e.target as HTMLInputElement).checked;
+  autoPublish.set(program, on);
+  publishMessage(on ? "この放送では、次の曲から、曲を終えるたびに採点結果を自動で公開します" : "自動の公開をやめました");
+  renderPublish();
+});
 
 async function unpublishResults(): Promise<void> {
   if (!published) return;
@@ -1562,6 +1643,7 @@ setInterval(() => {
 $("show-qr").addEventListener("click", () => {
   if (!published) return;
   const show = !screen.resultsQrShown;
+  qrWanted = show;
   screen.setResultsQr(show ? published.url : null);
   publishMessage(show ? "配信用の画面の右下に、採点結果の QR コードを表示しました" : "QR コードを消しました");
   renderPublish();
@@ -1770,8 +1852,10 @@ async function refreshSongRecord(): Promise<void> {
 /** 曲のランキングを出すときに、今回の点数を記録する（番組に接続して遊んだときだけ） */
 let recordedResults: unknown[] | null = null;
 async function recordPlay(force = false): Promise<void> {
-  const key = game.songKey;
-  if (!records || !key || !game.settings.recordScores || isDemoResult()) return;
+  // 待っている間に次の曲を読み込むことがある（セットリストの「終了して次の曲へ」）ので、採点した曲の情報を使う
+  const scored = game.scoredSong;
+  const key = scored?.songKey;
+  if (!records || !scored || !key || !game.settings.recordScores || isDemoScored()) return;
   const connectedAtPlay = !!currentPlay?.program || (!!receiver && game.connected);
   if (!force && !connectedAtPlay) return;
   // 同じ回を 2 度記録しない（songResults は曲を流すたびに作り直す）
@@ -1780,15 +1864,18 @@ async function recordPlay(force = false): Promise<void> {
   const results = snapshot.filter((u) => !isInjectedUser(u.id)).map((u) => ({ userId: u.id, name: u.name, score: u.score }));
   if (results.length === 0) return;
   recordedResults = snapshot;
-  // 待っている間に次の曲を読み込むことがある（セットリストの「終了して次の曲へ」）ので、曲名は先に取る
-  const title = game.lyricTitle;
+  const title = scored.title;
   try {
     const before = await records.get(key);
     const { record, outcomes } = applyPlay(before, { key, title }, results, new Date().toISOString());
     await records.put(record);
-    if (game.songKey !== key) return;
+    const best = record.best ? { name: record.best.name, score: record.best.score, plays: record.plays } : null;
+    // 同じ曲を読み込み直していれば、画面の曲の紹介の最高点も新しくする
+    if (game.songKey === key) game.setSongRecord(key, best);
+    // 待っている間に次の曲を流し始めていたら、その採点結果には印を付けない
+    if (game.scoredSong !== scored) return;
     game.setRecordOutcomes(outcomes);
-    game.setSongRecord(key, record.best ? { name: record.best.name, score: record.best.score, plays: record.plays } : null);
+    game.setScoredSongBest(scored, best);
   } catch (e) {
     game.setStatus(`点数を記録できませんでした（${e instanceof Error ? e.message : String(e)}）`);
   }
@@ -1796,6 +1883,7 @@ async function recordPlay(force = false): Promise<void> {
 game.on("songScored", () => {
   void recordPlay();
   void savePlay();
+  queueAutoPublish();
 });
 game.on("state", () => {
   if (game.playing) recordedResults = null;
@@ -1827,8 +1915,9 @@ game.on("state", () => {
 /** 曲を終えて採点したときに、採点結果を保存する（番組に接続して遊んだ曲と、デモ）。同じ回は上書きする */
 async function savePlay(force = false): Promise<void> {
   const cur = currentPlay;
-  if (!plays || !cur || !game.settings.savePlays) return;
-  const demo = isDemoResult();
+  const scored = game.scoredSong;
+  if (!plays || !cur || !scored || !game.settings.savePlays) return;
+  const demo = isDemoScored();
   const programId = demo ? DEMO_PROGRAM : cur.program || (receiver && game.connected ? connectedProgram : "");
   const programTitle = demo ? "デモ" : cur.programTitle || (receiver && game.connected ? connectedProgramTitle : "");
   if (!force && !demo && !programId) return;
@@ -1854,9 +1943,9 @@ async function savePlay(force = false): Promise<void> {
     savedAt: new Date().toISOString(),
     programId,
     programTitle,
-    songKey: game.songKey,
-    title: game.lyricTitle,
-    level: game.difficulty?.level ?? null,
+    songKey: scored.songKey,
+    title: scored.title,
+    level: scored.difficulty?.level ?? null,
     results,
   };
   try {

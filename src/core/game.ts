@@ -12,6 +12,23 @@ import { difficulty, type Difficulty } from "./songInfo";
 import { DEFAULT_SETTINGS, LIMITS, type Settings } from "./settings";
 import { roundHalfEven, toHiragana, toLyricsWords } from "./text";
 
+/** 曲の記録の最高点（Web 版で追加） */
+export interface SongBest {
+  name: string;
+  score: number;
+  plays: number;
+}
+
+/** 採点を終えた曲（Web 版で追加。Game.scoredSong） */
+export interface ScoredSong {
+  lyrics: Lyrics;
+  title: string;
+  difficulty: Difficulty | null;
+  songKey: string | null;
+  /** この曲の記録の最高点（今回の点数を記録したあとは、それを含む） */
+  best: SongBest | null;
+}
+
 export const APP_TITLE = "ニコ生タイピング";
 export const APP_VERSION = "Web 0.2.0";
 
@@ -199,7 +216,12 @@ export class Game {
   /** 曲を見分けるキー（Web 版で追加。歌詞のハッシュ。読み込んだあと少しして決まる） */
   songKey: string | null = null;
   /** この曲の記録の最高点（Web 版で追加。記録がなければ null） */
-  songBest: { name: string; score: number; plays: number } | null = null;
+  songBest: SongBest | null = null;
+  /**
+   * songResults の曲（採点を終えた曲。Web 版で追加）。次の曲を読み込んでも変えず、次に曲を流し始めたら消す。
+   * 採点結果のダイアログ・公開・記録は、読み込んでいる曲ではなくこちらを使う（セットリストで次の曲を先に読み込んでもずれないように）
+   */
+  scoredSong: ScoredSong | null = null;
   private totalRanks = new Map<User, number>();
   private commentTimes: number[] = [];
   /** ランキングでいちばん最近出した人 */
@@ -293,6 +315,7 @@ export class Game {
     this.rankedUsers.length = 0;
     this.rankedSteps.length = 0;
     this.songResults.length = 0;
+    this.scoredSong = null;
     this.rankingQueue = [];
     this.nextRankingAt = null;
     this.player.seek(0);
@@ -620,6 +643,15 @@ export class Game {
       index++;
     }
     this.songResults.splice(0, this.songResults.length, ...queue);
+    if (this.lyrics) {
+      this.scoredSong = {
+        lyrics: this.lyrics,
+        title: this.lyricTitle,
+        difficulty: this.difficulty,
+        songKey: this.songKey,
+        best: this.songBest,
+      };
+    }
     this.rankingQueue = [];
     if (!display) {
       // 採点だけ（点数は通しの合計に入る）。曲も止める
@@ -695,10 +727,17 @@ export class Game {
   }
 
   /** 曲の記録（キーと最高点）を知らせる（Web 版で追加） */
-  setSongRecord(key: string | null, best: { name: string; score: number; plays: number } | null): void {
+  setSongRecord(key: string | null, best: SongBest | null): void {
     this.songKey = key;
     this.songBest = best;
     this.emit("lyrics");
+  }
+
+  /** 採点を終えた曲の最高点を、記録したあとのものにする（Web 版で追加）。次の曲を読み込んでいても、その曲には触らない */
+  setScoredSongBest(song: ScoredSong, best: SongBest | null): void {
+    if (this.scoredSong !== song) return;
+    song.best = best;
+    this.emit("ranking");
   }
 
   /** 記録と比べた結果を付ける（Web 版で追加）。ランキングに印を出す */

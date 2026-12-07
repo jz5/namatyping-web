@@ -695,6 +695,13 @@ dialog .buttons {
 .publish small.error {
   color: light-dark(#b91c1c, #f87171);
 }
+/* 自動の公開のチェック（src/autoPublish.ts）。1 行に置く */
+.auto-publish:not([hidden]) {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 #publish-url:not([hidden]) {
   display: inline-flex;
   align-items: center;

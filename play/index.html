@@ -372,7 +372,8 @@
             <button id="show-qr" type="button" aria-pressed="false" title="QR コード：採点結果の URL を、配信用の画面の右下に QR コードで表示します。参加者がスマホで読み取れます"><i data-icon="qr"></i>配信画面に QR コード</button>
             <button id="unpublish-results" type="button">公開をやめる</button>
           </span>
-          <small id="publish-note">採点結果のページを作り、参加者が URL や QR コードで見られるようにします。名前・得点・判定の履歴を公開し、ユーザー ID とコメントは公開しません。30 日で消えます。</small>
+          <label id="auto-publish-row" class="auto-publish" hidden title="番組に接続して遊んだ曲を、曲を終えるたびに自動で公開します（ランキングを出し終えてから）。1 回公開すると、その放送ではオンになります"><input id="auto-publish" type="checkbox" /> この放送では、曲を終えるたびに自動で公開する</label>
+          <small id="publish-note">採点結果のページを作り、参加者が URL や QR コードで見られるようにします。名前・点数・判定の履歴を公開し、ユーザー ID とコメントは公開しません。30 日で消えます。</small>
         </div>
         <div class="buttons">
           <button id="clear-records" type="button" class="start" title="記録をクリア：前回順位と、通しの合計点数を消します"><i data-icon="trash"></i>記録をクリア</button>

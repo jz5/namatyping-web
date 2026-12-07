@@ -368,3 +368,57 @@ describe("ランキングの演出と通しのランキング（Web 版で追加
     expect(steps.reduce((t, s) => t + s.delayMs, 0)).toBeLessThanOrEqual(LIMITS.durationSecondsLimitDisplayingRanking * 1000);
   });
 });
+
+describe("採点を終えた曲（scoredSong。Web 版で追加）", () => {
+  function setup() {
+    const table = parseReplacementWords(REPL);
+    const parsed = parseLrc(LRC, table)!;
+    const song = (title: string) => ({ title, offset: 0, speed: 1, wipeEnabled: true, lines: parsed.lines, replacementWords: table }) as Lyrics;
+    const player: Player & { position: number } = { hasAudio: true, position: 0, duration: 100, play() {}, pause() {}, seek() {} };
+    let now = 1;
+    const game = new Game(undefined, () => now++);
+    game.player = player;
+    game.load(song("曲 A"));
+    game.setSongRecord("key-a", { name: "前の人", score: 500, plays: 1 });
+    return { game, player, song };
+  }
+
+  it("次の曲を読み込んでも、採点結果の曲名・歌詞・最高点は採点した曲のまま。次に流し始めたら消える", () => {
+    const { game, player, song } = setup();
+    expect(game.scoredSong).toBeNull();
+    game.play();
+    player.position = 3.5;
+    game.tick();
+    game.receiveComment({ no: 1, userId: "a", content: "hello worlds", source: ChatSource.General });
+    const lyricsA = game.lyrics;
+    // セットリストの「終了して次の曲へ」と同じく、ランキングを出さずに採点して次の曲を読み込む
+    game.stop(false);
+    game.load(song("曲 B"));
+    game.setSongRecord("key-b", null);
+    expect(game.lyricTitle).toBe("曲 B");
+    expect(game.songResults.map((u) => u.id)).toEqual(["a"]);
+    expect(game.scoredSong?.title).toBe("曲 A");
+    expect(game.scoredSong?.lyrics).toBe(lyricsA);
+    expect(game.scoredSong?.songKey).toBe("key-a");
+    expect(game.scoredSong?.best?.score).toBe(500);
+    game.play();
+    expect(game.scoredSong).toBeNull();
+    expect(game.songResults).toEqual([]);
+  });
+
+  it("記録したあとの最高点は、採点した曲にだけ入れる（古い曲のものなら何もしない）", () => {
+    const { game, player } = setup();
+    game.play();
+    player.position = 3.5;
+    game.tick();
+    game.stop(false);
+    const scored = game.scoredSong!;
+    game.setScoredSongBest(scored, { name: "a", score: 900, plays: 2 });
+    expect(game.scoredSong?.best?.score).toBe(900);
+    expect(game.songBest?.score).toBe(500);
+    game.play();
+    game.stop(false);
+    game.setScoredSongBest(scored, { name: "b", score: 999, plays: 3 });
+    expect(game.scoredSong?.best?.score).toBe(500);
+  });
+});
