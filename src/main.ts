@@ -21,7 +21,7 @@ import { FontCatalog, FontPicker } from "./fontPicker";
 import { collectDirectorySources, sourceFromDirectory, sourceFromFileHandles, sourceFromFiles, readText, type FileSource } from "./core/files";
 import { APP_TITLE, ChatSource, Game, Rating, type User } from "./core/game";
 import { AUDIO_EXTENSIONS, findCandidates, loadLyrics, readLyricsFiles, VIDEO_EXTENSIONS, type Lyrics } from "./core/lyrics";
-import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
+import { CHROMA_TRANSPARENT, COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, loadSettings, parseSize, saveSettings, SINGLE_PLAY_FONT_SIZES, type Settings } from "./core/settings";
 import { formatTime, linesWithoutBlank } from "./core/text";
 import { CommentReceiver, CommentSource, disconnectMessage, fetchProgram, fetchWebSocketUrl, NicoliveError } from "./nicolive";
 import { MediaPlayer } from "./player";
@@ -141,6 +141,18 @@ let reconnectingText = ""; // 自動再接続中の表示（空なら再接続�
 let loggedIn = false;
 let injectedNo = -1; // 入力したコメントの番号（負の数で減らしていく）
 
+// ---- OBS のブラウザソース（Web 版で追加） ----
+// このページを OBS のブラウザソースで開いたか（OBS は window.obsstudio を置く）。
+// クロマキーの色を「透過」にすると、画面の後ろのページの地も透明にして、OBS でそのまま重ねられるようにする（src/style.css）
+const inObs = "obsstudio" in window;
+document.documentElement.classList.toggle("obs", inObs);
+function renderSeeThrough(): void {
+  const s = game.settings;
+  document.documentElement.classList.toggle("see-through", s.separateMedia && s.chromaColor === CHROMA_TRANSPARENT);
+}
+game.on("settings", renderSeeThrough);
+renderSeeThrough();
+
 // ---- 画面を縮めて並べる（Web 版で追加） ----
 // ウィンドウの幅（高さ）が足りないときは、セットリスト・操作パネルを画面の下に回さず、画面を縮めて横に並べる。
 // 配信用ウィンドウ・最前面では、いつも原寸。
@@ -159,7 +171,9 @@ function fitScreen(): void {
   if (z >= 1) return;
   const zoom = Math.max(0.25, Math.floor(z * 100) / 100);
   screenHome.style.zoom = String(zoom);
-  note.textContent = `画面を ${Math.round(zoom * 100)}% に縮めて表示しています。配信用ウィンドウでは原寸で映ります`;
+  note.textContent = inObs
+    ? `画面を ${Math.round(zoom * 100)}% に縮めて表示しています。ブラウザソースの幅・高さを大きくすると、原寸で映ります`
+    : `画面を ${Math.round(zoom * 100)}% に縮めて表示しています。配信用ウィンドウでは原寸で映ります`;
   note.hidden = false;
 }
 const fitObserver = new ResizeObserver(() => fitScreen());
@@ -1021,10 +1035,20 @@ function fillSettingsForm(): void {
     const input = el as HTMLInputElement;
     if (!input.name || !(input.name in s)) continue;
     const v = s[input.name];
+    // 「透過」は色の欄では表せないので、欄は前の色のままにする（ボタンの押された印で示す）
+    if (input.name === "chromaColor" && v === CHROMA_TRANSPARENT) continue;
     if (input.type === "checkbox") input.checked = Boolean(v);
     else input.value = String(v);
   }
   $("opacity-value").textContent = game.settings.bottomGridOpacity.toFixed(2);
+  renderChromaPresets();
+}
+
+/** クロマキーの色のボタンに、選んでいる印を付ける */
+function renderChromaPresets(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".chroma-preset")) {
+    b.setAttribute("aria-pressed", String(b.dataset.chroma === game.settings.chromaColor));
+  }
 }
 
 // 設定のタブ（矢印キーでも切り替える）
@@ -1059,7 +1083,8 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".chroma-preset")) 
     const color = b.dataset.chroma;
     if (!color) return;
     game.updateSettings({ chromaColor: color });
-    $<HTMLInputElement>("chroma-color").value = color;
+    if (color !== CHROMA_TRANSPARENT) $<HTMLInputElement>("chroma-color").value = color;
+    renderChromaPresets();
   });
 }
 
@@ -1093,6 +1118,7 @@ settingsForm.addEventListener("input", (e) => {
         ? Number(t.value)
         : t.value;
   game.updateSettings({ [t.name]: v } as Partial<Settings>);
+  if (t.name === "chromaColor") renderChromaPresets();
   if (t.name === "bottomGridOpacity") $("opacity-value").textContent = Number(t.value).toFixed(2);
 });
 $("help").addEventListener("click", () => window.open("./help.html", "_blank", "noopener"));

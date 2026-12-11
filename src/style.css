@@ -204,6 +204,20 @@ main#stage {
   display: flex;
   flex: none;
 }
+/* クロマキーの色の「透過」（src/main.ts）。ふつうのブラウザでは、透明な所を市松模様で見せる */
+:root.see-through:not(.obs) #screen-home {
+  background: repeating-conic-gradient(light-dark(#d4d8dd, #3a3f46) 0 25%, light-dark(#fff, #26292e) 0 50%) 0 0 / 16px 16px;
+}
+/* OBS のブラウザソースでは、画面の後ろのページの地も透明にして、そのまま重ねる。
+   color-scheme が dark だと地が暗い色で塗られるので light にする */
+:root.obs.see-through {
+  color-scheme: light;
+  background: transparent;
+}
+:root.obs.see-through body,
+:root.obs.see-through main#stage {
+  background: transparent;
+}
 .scale-note {
   margin: 0;
   font-size: 12px;

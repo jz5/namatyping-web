@@ -39,6 +39,10 @@
 .nt-chroma[hidden] {
   display: none;
 }
+/* クロマキーの色の「透過」。OBS のブラウザソースで、歌詞などの後ろを透かして重ねる */
+.nt-screen.nt-transparent {
+  background: transparent;
+}
 
 .nt-view {
   position: absolute;

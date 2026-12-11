@@ -24,7 +24,7 @@ export interface Settings {
   singlePlayTextBoxFontSize: number;
   /** 画像・動画を右に分離し、代わりにグリーンバックを表示する */
   separateMedia: boolean;
-  /** 分離表示時のクロマキー背景色（#rrggbb。既定は緑 #00ff00。Web 版で追加） */
+  /** 分離表示時のクロマキー背景色（#rrggbb か、透明の "transparent"。既定は緑 #00ff00。Web 版で追加） */
   chromaColor: string;
   liveProgramId: string;
   showSinglePlayBar: boolean;
@@ -144,6 +144,14 @@ export const DEFAULT_SETTINGS: Settings = {
 export const COLOR_KEYS = ["messageColor", "lyricColor", "lyricSungColor", "rankingColor", "timeColor", "titleColor"] as const;
 export type ColorKey = (typeof COLOR_KEYS)[number];
 
+/** クロマキーの色の「透過」（OBS のブラウザソースで、背景を抜かずにそのまま重ねる。Web 版で追加） */
+export const CHROMA_TRANSPARENT = "transparent";
+
+/** クロマキーの色を整える。#rrggbb か "transparent"。そうでなければ null */
+export function normalizeChroma(v: string): string | null {
+  return v === CHROMA_TRANSPARENT ? v : normalizeColor(v);
+}
+
 /** #rrggbb なら小文字にして返す。そうでなければ null */
 export function normalizeColor(v: string): string | null {
   return /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null;
@@ -196,7 +204,7 @@ export function loadSettings(): Settings {
     if (!SINGLE_PLAY_FONT_SIZES.includes(s.singlePlayTextBoxFontSize)) s.singlePlayTextBoxFontSize = DEFAULT_SETTINGS.singlePlayTextBoxFontSize;
     if (s.mediaStretch !== "uniform" && s.mediaStretch !== "fill") s.mediaStretch = DEFAULT_SETTINGS.mediaStretch;
     for (const k of COLOR_KEYS) s[k] = normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k];
-    s.chromaColor = normalizeColor(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor;
+    s.chromaColor = normalizeChroma(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor;
     if (s.confettiAmount !== "low" && s.confettiAmount !== "normal") s.confettiAmount = DEFAULT_SETTINGS.confettiAmount;
     if (![0, 3, 5].includes(s.countdownSeconds)) s.countdownSeconds = DEFAULT_SETTINGS.countdownSeconds;
     if (![0, 3, 5, 10].includes(s.autoStopDelaySeconds)) s.autoStopDelaySeconds = DEFAULT_SETTINGS.autoStopDelaySeconds;

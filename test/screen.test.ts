@@ -90,6 +90,16 @@ describe("配信用の画面", () => {
     expect(root.style.getPropertyValue("--chroma-color")).toBe("#00ff00");
   });
 
+  it("クロマキーの色の「透過」では、クロマキーの所と画面の地を透明にする（分離表示のときだけ）", () => {
+    const { game, root } = screen({ chromaColor: "transparent" });
+    expect(root.style.getPropertyValue("--chroma-color")).toBe("transparent");
+    expect(root.classList.contains("nt-transparent")).toBe(false);
+    game.updateSettings({ separateMedia: true });
+    expect(root.classList.contains("nt-transparent")).toBe(true);
+    game.updateSettings({ chromaColor: "#0000ff" });
+    expect(root.classList.contains("nt-transparent")).toBe(false);
+  });
+
   it("再生時間は、背景の四角ではなく輪郭（影）で見せる", () => {
     const { root } = screen();
     expect(root.querySelector(".nt-time")!.classList.contains("nt-shadow")).toBe(true);

@@ -9,7 +9,7 @@
  */
 import { ChatSource, type Game, type RecentLyric, type User } from "./core/game";
 import { wipeChars, type WipeChar } from "./core/lyrics";
-import { COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, normalizeColor } from "./core/settings";
+import { CHROMA_TRANSPARENT, COLOR_KEYS, DEFAULT_SETTINGS, LIMITS, normalizeChroma, normalizeColor } from "./core/settings";
 import { formatTime } from "./core/text";
 import { starParts } from "./core/songInfo";
 import { icon, type IconName } from "./icons";
@@ -361,7 +361,9 @@ export class Screen {
       const name = k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
       this.root.style.setProperty(`--${name}`, normalizeColor(s[k]) ?? DEFAULT_SETTINGS[k]);
     }
-    this.root.style.setProperty("--chroma-color", normalizeColor(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor);
+    this.root.style.setProperty("--chroma-color", normalizeChroma(s.chromaColor) ?? DEFAULT_SETTINGS.chromaColor);
+    // 「透過」では、画面の黒い地も透明にする（右の画像・動画の部分は黒いまま）
+    this.root.classList.toggle("nt-transparent", s.separateMedia && s.chromaColor === CHROMA_TRANSPARENT);
     this.bottomRect.style.opacity = String(s.bottomGridOpacity);
     this.bottomRect.hidden = s.separateMedia;
     this.timeBox.hidden = !s.showTimeOnLyricsGrid;

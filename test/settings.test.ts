@@ -22,6 +22,13 @@ describe("文字の色", () => {
     expect(s.chromaColor).toBe("#0000ff");
   });
 
+  it("クロマキーの色の「透過」を保存して読める", () => {
+    saveSettings({ ...DEFAULT_SETTINGS, chromaColor: "transparent" });
+    expect(loadSettings().chromaColor).toBe("transparent");
+    saveSettings({ ...DEFAULT_SETTINGS, chromaColor: "TRANSPARENT" });
+    expect(loadSettings().chromaColor).toBe(DEFAULT_SETTINGS.chromaColor);
+  });
+
   it("前の版で保存した設定（色やフォントの項目がない）も読める", () => {
     localStorage.setItem("namatyping.settings", JSON.stringify({ lyricFontSize: 24 }));
     const s = loadSettings();
